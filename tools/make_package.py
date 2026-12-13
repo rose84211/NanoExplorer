@@ -8,12 +8,16 @@
         uninstall.cmd
         README.txt
 
+打完包默认还会做"上传"：commit → 打 v<ver> 标签 → push 到 GitHub
+（rose84211/NanoExplorer）。加 --no-push 可在本地只出包不联网。
+
 脚本用 GBK 写盘 + CRLF：cmd 在中文 Windows 上默认按 OEM 代码页读脚本，
 UTF-8 的中文会被打成乱码。
 """
 import os
 import shutil
 import subprocess
+import sys
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -492,6 +496,65 @@ def main():
                                          os.path.getsize(os.path.join(DIST, name + ".7z")) / 1024))
     for f in sorted(os.listdir(stage)):
         print("   %-28s %8.0f B" % (f, os.path.getsize(os.path.join(stage, f))))
+
+    if "--no-push" in sys.argv:
+        print("（--no-push：跳过上传 GitHub）")
+        return
+
+    publish()
+
+
+def git(*args):
+    env = dict(os.environ)
+    # 没凭据时宁可报错也不要卡在交互式输入上（脚本是无人值守跑的）
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    return subprocess.run(["git"] + list(args), cwd=ROOT, env=env,
+                          capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+
+
+def publish():
+    """把这一版的改动、发布包和版本标签提交并推到 GitHub。
+
+    凭据走本机 ~/.git-credentials（credential.helper=store），仓库里不含任何 token。
+    推送失败只打印原因、不抛异常：包已经打好了，不该因为网络把整个流程判成失败。
+    """
+    if git("rev-parse", "--is-inside-work-tree").returncode != 0:
+        print("上传：当前目录不是 git 仓库，跳过")
+        return
+
+    tag = "v" + VERSION
+
+    git("add", "-A")
+    staged = git("status", "--porcelain").stdout.strip()
+    if staged:
+        msg = "NanoExplorer %s：发版" % VERSION
+        r = git("commit", "-m", msg)
+        if r.returncode != 0:
+            print("上传：提交失败\n" + (r.stderr or r.stdout))
+            return
+        print("上传：已提交 %s（%d 个文件变动）" % (msg, len(staged.splitlines())))
+    else:
+        print("上传：没有新的改动需要提交")
+
+    if git("rev-parse", "-q", "--verify", "refs/tags/" + tag).returncode != 0:
+        r = git("tag", "-a", tag, "-m", "NanoExplorer " + VERSION)
+        if r.returncode != 0:
+            print("上传：打标签失败\n" + (r.stderr or r.stdout))
+    else:
+        print("上传：标签 %s 已存在，复用" % tag)
+
+    r = git("push", "origin", "HEAD")
+    if r.returncode != 0:
+        print("上传：推送分支失败\n" + (r.stderr or r.stdout))
+        return
+
+    r = git("push", "origin", tag)
+    if r.returncode != 0:
+        print("上传：推送标签失败\n" + (r.stderr or r.stdout))
+        return
+
+    print("上传：已完成 → https://github.com/rose84211/NanoExplorer/releases/tag/" + tag)
 
 
 main()

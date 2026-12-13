@@ -2,6 +2,8 @@
 
 Windows 多标签文件管理器。给系统自带资源管理器套一层 Chrome 风格的多标签外壳，**内部仍然是系统原生文件视图**（不是用代码重画文件列表）。
 
+仓库：<https://github.com/rose84211/NanoExplorer> · 每个版本的发布包在 `dist/`，历史版本见 [Tags](https://github.com/rose84211/NanoExplorer/tags)。
+
 ## 当前进度：M1 打磨（0.9.30）
 
 已实现并实测通过：
@@ -823,6 +825,29 @@ NanoExplorer.exe /hw             # 强制硬件加速（覆盖配置，用于排
 | `Ctrl+B` / `Ctrl+D` | 显示/隐藏导航窗格 / 收藏当前目录 |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` / `Ctrl+A` | 复制 / 剪切 / 粘贴 / 全选（焦点在文件区也生效） |
 | `F5` / `Alt+←→↑` / `Del` | 刷新 / 后退·前进·上一级 / 删除（`Shift+Del` 不进回收站） |
+
+## 开发与发版
+
+```bash
+# 出错先杀进程，否则 Release 目录里的 exe 被占用
+taskkill /F /IM NanoExplorer.exe
+
+# 1) 改 csproj 里的 <Version> / <FileVersion>，改 tools/make_package.py 的 VERSION 与 README.txt 章节
+dotnet build src/NanoExplorer/NanoExplorer.csproj -c Release     # 目标：0 警告 0 错误
+
+# 2) 出包 + 自动上传（提交、打 v<ver> 标签、push 到 GitHub）
+python tools/make_package.py              # 想只出包不联网：加 --no-push
+
+# 3) 覆盖部署用的 exe
+cp -f src/NanoExplorer/bin/Release/net48/NanoExplorer.exe dist/NanoExplorer.exe
+```
+
+- **凭据**：存在本机 `~/.git-credentials`（`credential.helper=store`），仓库里不含任何 token，
+  公开 clone 的人拿到的是干净源码。
+- **入库范围**：源码、`tools/`、`README.md`、`dist/`（每个版本的目录 + `.7z` + `-win64.zip`）。
+  `bin/`、`obj/`、`.tmp/`（本机验证工程）、`shot/`、`.workbuddy/` 都在 `.gitignore` 里。
+- **推送失败不影响出包**：脚本只打印原因，包已经生成好；修好网络后重跑一次即可
+  （标签已存在会复用，提交已有则跳过）。
 
 ## 系统接管怎么撤销
 
