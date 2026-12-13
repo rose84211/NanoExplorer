@@ -25,6 +25,12 @@ BIN = os.path.join(ROOT, "src", "NanoExplorer", "bin", "Release", "net48")
 DIST = os.path.join(ROOT, "dist")
 VERSION = "0.9.30"
 
+# 上传目标（GitHub）。凭据不入库：见 gh_token()。
+OWNER = "rose84211"
+REPO = "NanoExplorer"
+VERSION_ARCHIVE = "NanoExplorer-%s.7z" % VERSION
+VERSION_ARCHIVE_ZIP = "NanoExplorer-%s-win64.zip" % VERSION
+
 # 安装/卸载只在"从旧版本升级"时需要用管理员权限：旧版（≤0.9.17）以管理员运行，
 # 普通权限既杀不掉那个进程，也删不掉它注册的两个计划任务。程序本身不再需要提权。
 ELEVATE_HEAD = r"""@echo off
@@ -562,7 +568,122 @@ def publish():
         print("上传：推送标签失败\n" + (r.stderr or r.stdout))
         return
 
-    print("上传：已完成 → https://github.com/rose84211/NanoExplorer/releases/tag/" + tag)
+    print("上传：代码已推送")
+    make_release(tag)
+
+
+def gh_token():
+    """GitHub 凭据：优先环境变量 GH_TOKEN，其次本机 ~/.gh_token（在仓库外，不会入库）。"""
+    token = os.environ.get("GH_TOKEN", "").strip()
+    if token:
+        return token
+
+    path = os.path.join(os.path.expanduser("~"), ".gh_token")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def github(method, path, body=None, token="", raw=None, content_type="application/json"):
+    """调 GitHub REST。返回 (状态码, 解析后的 JSON 或 None)。"""
+    import json
+    import urllib.error
+    import urllib.request
+
+    url = "https://api.github.com" + path if path.startswith("/") else path
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+
+    req = urllib.request.Request(url, data=data, method=method)
+    req.add_header("Authorization", "token " + token)
+    req.add_header("Accept", "application/vnd.github+json")
+    req.add_header("User-Agent", "NanoExplorer-make-package")
+    if data is not None:
+        req.add_header("Content-Type", content_type)
+
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            text = resp.read().decode() or "{}"
+            return resp.status, json.loads(text) if text.strip().startswith(("{", "[")) else None
+    except urllib.error.HTTPError as e:
+        text = e.read().decode() or "{}"
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            parsed = {"message": text[:200]}
+        return e.code, parsed
+    except Exception as ex:                      # 网络断开、DNS 失败等
+        return 0, {"message": str(ex)}
+
+
+def make_release(tag):
+    """在 GitHub 上建/更新这一版的 Release，并把 .7z 与 -win64.zip 作为附件挂上去。
+
+    这样"下载哪个版本"在网页上直接可点，不用去翻 dist/ 的历史目录。
+    没有凭据或网络失败都只打印原因，不影响已经打好的包。
+    """
+    token = gh_token()
+    if not token:
+        print("上传：没有 GitHub 凭据（~/.gh_token 或 GH_TOKEN），跳过 Release")
+        return
+
+    repo = "/repos/%s/%s" % (OWNER, REPO)
+
+    st, rel = github("GET", repo + "/releases/tags/" + tag, token=token)
+    if st == 404:
+        body = {
+            "tag_name": tag,
+            "name": "NanoExplorer " + VERSION,
+            "body": "本版变更见 README 的「更新记录」：\n"
+                    "https://github.com/%s/%s/blob/main/README.md\n\n"
+                    "下载后在空目录里解压，双击 NanoExplorer.exe 即可运行；"
+                    "安装（右键菜单/开机启动）请用包里的 install.cmd。"
+                    % (OWNER, REPO),
+            "draft": False,
+            "prerelease": False,
+        }
+        st, rel = github("POST", repo + "/releases", body, token)
+        if st not in (200, 201):
+            print("上传：创建 Release 失败 %s %s" % (st, (rel or {}).get("message")))
+            return
+        print("上传：已创建 Release " + tag)
+    elif st == 200:
+        print("上传：Release %s 已存在，补挂缺失的附件" % tag)
+    else:
+        print("上传：查询 Release 失败 %s %s" % (st, (rel or {}).get("message")))
+        return
+
+    upload_url = rel.get("upload_url", "")
+    if not upload_url:
+        return
+    base = upload_url.split("{")[0]
+
+    st, assets = github("GET", repo + "/releases/" + str(rel["id"]) + "/assets", token=token)
+    existing = set()
+    if st == 200 and isinstance(assets, list):
+        existing = set(a.get("name") for a in assets)
+
+    for pattern, ctype in ((VERSION_ARCHIVE, "application/octet-stream"),
+                           (VERSION_ARCHIVE_ZIP, "application/zip")):
+        path = os.path.join(DIST, pattern)
+        if not os.path.exists(path):
+            print("上传：找不到附件 %s，跳过" % pattern)
+            continue
+        if pattern in existing:
+            print("上传：附件 %s 已存在，跳过" % pattern)
+            continue
+
+        with open(path, "rb") as f:
+            payload = f.read()
+        st, res = github("POST", "%s?name=%s" % (base, pattern), token=token,
+                         raw=payload, content_type=ctype)
+        if st in (200, 201):
+            print("上传：已挂附件 %s (%.0f KB)" % (pattern, len(payload) / 1024))
+        else:
+            print("上传：附件 %s 失败 %s %s" % (pattern, st, (res or {}).get("message")))
+
+    print("上传：完成 → https://github.com/%s/%s/releases/tag/%s" % (OWNER, REPO, tag))
 
 
 main()
