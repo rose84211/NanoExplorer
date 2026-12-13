@@ -542,14 +542,22 @@ def publish():
         if r.returncode != 0:
             print("上传：打标签失败\n" + (r.stderr or r.stdout))
     else:
-        print("上传：标签 %s 已存在，复用" % tag)
+        # 同一版本又出了包（修完 bug 重打），标签要跟着走到最新提交，
+        # 否则 tag 停留在半成品那次，拿 tag 校验的人会对不上。
+        old = git("rev-list", "-n", "1", tag).stdout.strip()
+        new = git("rev-parse", "HEAD").stdout.strip()
+        if old != new:
+            git("tag", "-f", "-a", tag, "-m", "NanoExplorer " + VERSION)
+            print("上传：标签 %s 已移动到最新提交" % tag)
+        else:
+            print("上传：标签 %s 已是最新" % tag)
 
     r = git("push", "origin", "HEAD")
     if r.returncode != 0:
         print("上传：推送分支失败\n" + (r.stderr or r.stdout))
         return
 
-    r = git("push", "origin", tag)
+    r = git("push", "--force", "origin", tag)
     if r.returncode != 0:
         print("上传：推送标签失败\n" + (r.stderr or r.stdout))
         return
