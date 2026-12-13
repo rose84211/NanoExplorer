@@ -1,0 +1,105 @@
+<UserControl x:Class="NanoExplorer.Views.ThisPcView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource WindowBackground}"
+             FontFamily="Microsoft YaHei UI, Microsoft YaHei, Segoe UI"
+             FontSize="{DynamicResource FontSizeBase}"
+             TextOptions.TextFormattingMode="Display"
+             UseLayoutRounding="True">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  Focusable="False">
+        <StackPanel Margin="20,16,20,32">
+
+            <!-- ============ 文件夹 ============ -->
+            <TextBlock x:Name="FolderHeaderText" Text="文件夹"
+                       Style="{StaticResource ThisPcGroupHeader}" />
+
+            <ListBox x:Name="FolderList"
+                     Style="{StaticResource ThisPcTileList}"
+                     ItemContainerStyle="{StaticResource ThisPcFolderTile}"
+                     MouseDoubleClick="List_MouseDoubleClick"
+                     KeyDown="List_KeyDown">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Width="212" Height="34">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Image Source="{Binding Icon}" Width="28" Height="28"
+                                   VerticalAlignment="Center" Margin="0,0,9,0"
+                                   SnapsToDevicePixels="True" UseLayoutRounding="True"
+                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                            <TextBlock Grid.Column="1" Text="{Binding Name}"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextPrimary}" />
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <Border Height="1" Background="{DynamicResource BorderSoft}" Margin="0,14,0,0" />
+
+            <!-- ============ 设备和驱动器 ============ -->
+            <TextBlock x:Name="DriveHeaderText" Text="设备和驱动器"
+                       Style="{StaticResource ThisPcGroupHeader}"
+                       Margin="0,14,0,8" />
+
+            <ListBox x:Name="DriveList"
+                     Style="{StaticResource ThisPcTileList}"
+                     ItemContainerStyle="{StaticResource ThisPcDriveTile}"
+                     MouseDoubleClick="List_MouseDoubleClick"
+                     KeyDown="List_KeyDown">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Width="238" Height="76">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Image Source="{Binding Icon}" Width="32" Height="32"
+                                   VerticalAlignment="Top" Margin="0,2,10,0"
+                                   SnapsToDevicePixels="True" UseLayoutRounding="True"
+                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                            <StackPanel Grid.Column="1" Margin="0,1,0,0">
+                                <TextBlock Text="{Binding Name}"
+                                           TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource TextPrimary}" />
+                                <ProgressBar x:Name="UsageBar"
+                                             Value="{Binding UsagePercent}"
+                                             Minimum="0" Maximum="100"
+                                             Style="{StaticResource DriveUsageBar}"
+                                             Margin="0,7,2,0" />
+                                <TextBlock x:Name="UsageText" Text="{Binding UsageText}"
+                                           FontSize="{DynamicResource FontSizeSm}"
+                                           Margin="0,6,0,0"
+                                           TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource TextSecondary}" />
+                            </StackPanel>
+                        </Grid>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding HasUsage}" Value="False">
+                                <Setter TargetName="UsageBar" Property="Visibility" Value="Collapsed" />
+                                <Setter TargetName="UsageText" Property="Margin" Value="0,8,0,0" />
+                            </DataTrigger>
+                            <!-- 占用≥90%：进度条转红 + 容量文字也用红色提醒 -->
+                            <DataTrigger Binding="{Binding IsCritical}" Value="True">
+                                <Setter TargetName="UsageBar" Property="Foreground"
+                                        Value="{DynamicResource DriveBarFillCritical}" />
+                                <Setter TargetName="UsageText" Property="Foreground"
+                                        Value="{DynamicResource DriveBarFillCritical}" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <TextBlock x:Name="EmptyHint" Text="没有检测到可用的驱动器。"
+                       Style="{StaticResource MenuHintText}"
+                       Margin="2,6,0,0" Visibility="Collapsed" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -1,0 +1,73 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- 浅色主题：对齐 Chrome 明亮配色的灰白层次 -->
+
+    <SolidColorBrush x:Key="WindowBackground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="WindowBorder" Color="#DADCE0" />
+
+    <SolidColorBrush x:Key="TabStripBackground" Color="#F1F3F4" />
+    <SolidColorBrush x:Key="TabActiveBackground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="TabInactiveBackground" Color="Transparent" />
+    <SolidColorBrush x:Key="TabHoverBackground" Color="#E3E6E9" />
+    <SolidColorBrush x:Key="TabActiveForeground" Color="#202124" />
+    <SolidColorBrush x:Key="TabInactiveForeground" Color="#5F6368" />
+
+    <SolidColorBrush x:Key="ToolbarBackground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="FavoriteBarBackground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="BorderSoft" Color="#E8EAED" />
+
+    <SolidColorBrush x:Key="AccentBrush" Color="#1A73E8" />
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="#E8F0FE" />
+
+    <SolidColorBrush x:Key="TextPrimary" Color="#202124" />
+    <SolidColorBrush x:Key="TextSecondary" Color="#5F6368" />
+
+    <SolidColorBrush x:Key="ControlHover" Color="#E8EAED" />
+    <SolidColorBrush x:Key="ControlPressed" Color="#DADCE0" />
+
+    <SolidColorBrush x:Key="AddressBackground" Color="#F1F3F4" />
+    <SolidColorBrush x:Key="AddressBorder" Color="#F1F3F4" />
+    <SolidColorBrush x:Key="AddressFocusBackground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="AddressFocusBorder" Color="#1A73E8" />
+    <SolidColorBrush x:Key="AddressForeground" Color="#202124" />
+
+    <SolidColorBrush x:Key="CloseHoverBackground" Color="#E81123" />
+    <SolidColorBrush x:Key="CloseHoverForeground" Color="#FFFFFF" />
+
+    <SolidColorBrush x:Key="ToastBackground" Color="#323639" />
+    <SolidColorBrush x:Key="ToastForeground" Color="#FFFFFF" />
+
+    <SolidColorBrush x:Key="InfoBarBackground" Color="#FEF7E0" />
+    <SolidColorBrush x:Key="InfoBarForeground" Color="#7A5B00" />
+    <SolidColorBrush x:Key="InfoBarBorder" Color="#F0E2B6" />
+    <SolidColorBrush x:Key="InfoBarActionBorder" Color="#DFCB92" />
+    <SolidColorBrush x:Key="InfoBarActionHover" Color="#F7EAC6" />
+
+    <SolidColorBrush x:Key="MenuBackground" Color="#FFFFFF" />
+
+    <SolidColorBrush x:Key="SidePaneBackground" Color="#FAFBFC" />
+    <SolidColorBrush x:Key="StatusBarBackground" Color="#F8F9FA" />
+
+    <!-- ============ 导航树（对齐资源管理器：选中淡蓝、悬浮更淡） ============ -->
+    <SolidColorBrush x:Key="NavSelectionBackground" Color="#CCE8FF" />
+    <SolidColorBrush x:Key="NavSelectionForeground" Color="#1A1A1A" />
+    <SolidColorBrush x:Key="NavHoverBackground" Color="#E5F1FB" />
+    <SolidColorBrush x:Key="TreeExpanderBorder" Color="#9BA7B2" />
+    <SolidColorBrush x:Key="TreeExpanderForeground" Color="#4A5560" />
+    <SolidColorBrush x:Key="TreeExpanderBackground" Color="Transparent" />
+
+    <!-- ============ “此电脑”磁贴 ============ -->
+    <SolidColorBrush x:Key="TileHoverBackground" Color="#F2F7FC" />
+    <SolidColorBrush x:Key="TileSelectionBackground" Color="#CCE8FF" />
+    <SolidColorBrush x:Key="TileHoverBorder" Color="#C8DCF0" />
+    <SolidColorBrush x:Key="TileSelectionBorder" Color="#99C9F0" />
+    <SolidColorBrush x:Key="DriveBarTrack" Color="#EDEDED" />
+    <SolidColorBrush x:Key="DriveBarBorder" Color="#D8D8D8" />
+    <SolidColorBrush x:Key="DriveBarFill" Color="#26A0DA" />
+    <SolidColorBrush x:Key="DriveBarFillCritical" Color="#E53935" />
+
+    <SolidColorBrush x:Key="ScrollBarThumb" Color="#C4C4C4" />
+    <SolidColorBrush x:Key="ScrollBarThumbHover" Color="#9E9E9E" />
+    <SolidColorBrush x:Key="ScrollBarThumbPressed" Color="#7A7A7A" />
+</ResourceDictionary>

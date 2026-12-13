@@ -1,0 +1,40 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>NanoExplorer</AssemblyName>
+    <RootNamespace>NanoExplorer</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <!-- 必须为 false：32 位进程查不到 ExplorerBrowser 的 COM 注册（REGDB_E_CLASSNOTREG） -->
+    <Prefer32Bit>false</Prefer32Bit>
+    <Product>NanoExplorer</Product>
+    <AssemblyTitle>NanoExplorer 多标签文件管理器</AssemblyTitle>
+    <Company>NanoExplorer</Company>
+    <Version>0.9.30</Version>
+    <FileVersion>0.9.30.0</FileVersion>
+    <NeutralLanguage>zh-CN</NeutralLanguage>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Drawing" />
+    <!-- 托盘图标（NotifyIcon） -->
+    <Reference Include="System.Windows.Forms" />
+    <!-- 免 UAC 启动：通过 Schedule.Service COM 注册/触发计划任务（dynamic 需要这个 binder） -->
+    <Reference Include="Microsoft.CSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 窗口图标（任务栏 / Alt+Tab）走 WPF 资源，exe 图标走 ApplicationIcon -->
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
+
+  <!-- 0.9.12 起不再内置 Everything SDK：全盘索引完全由进程内的 USN 紧凑索引承担 -->
+
+</Project>

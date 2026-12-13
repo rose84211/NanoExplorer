@@ -1,0 +1,658 @@
+﻿<Window x:Class="NanoExplorer.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:models="clr-namespace:NanoExplorer.Models"
+        xmlns:views="clr-namespace:NanoExplorer.Views"
+        Title="NanoExplorer"
+        Width="1080" Height="700" MinWidth="780" MinHeight="440"
+        WindowStyle="None" ResizeMode="CanResize"
+        Background="{DynamicResource WindowBackground}"
+        FontFamily="Microsoft YaHei UI, Microsoft YaHei, Segoe UI"
+        FontSize="{DynamicResource FontSizeBase}"
+        TextOptions.TextFormattingMode="Display"
+        UseLayoutRounding="True"
+        WindowStartupLocation="CenterScreen"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="6"
+                            GlassFrameThickness="0" CornerRadius="0"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+
+    <Border x:Name="RootBorder"
+            Background="{DynamicResource WindowBackground}"
+            BorderBrush="{DynamicResource WindowBorder}"
+            BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition x:Name="TabStripRow" Height="40" />
+                <RowDefinition x:Name="FavoriteRow" Height="32" />
+                <RowDefinition x:Name="ToolbarRow" Height="46" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition x:Name="StatusRow" Height="26" />
+            </Grid.RowDefinitions>
+
+            <!-- ============ 标签栏 ============ -->
+            <Grid Grid.Row="0" Background="{DynamicResource TabStripBackground}"
+                  PreviewMouseLeftButtonDown="TabStrip_PreviewMouseLeftButtonDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <ScrollViewer x:Name="TabScroller" Grid.Column="0"
+                              Margin="8,0,0,0"
+                              HorizontalScrollBarVisibility="Hidden"
+                              VerticalScrollBarVisibility="Disabled"
+                              PreviewMouseWheel="TabScroller_PreviewMouseWheel">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <ItemsControl x:Name="TabItems" ItemsSource="{Binding Tabs}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type models:TabModel}">
+                                    <Border x:Name="TabBorder" Style="{StaticResource TabItemBorder}"
+                                            Width="{Binding TabWidth}"
+                                            ToolTip="{Binding Title}"
+                                            MouseLeftButtonDown="TabBorder_MouseLeftButtonDown"
+                                            MouseMove="TabBorder_MouseMove"
+                                            MouseLeftButtonUp="TabBorder_MouseLeftButtonUp"
+                                            LostMouseCapture="TabBorder_LostMouseCapture">
+                                        <Border.ContextMenu>
+                                            <ContextMenu Style="{StaticResource MenuContext}"
+                                                         DataContext="{Binding PlacementTarget.DataContext,
+                                                             RelativeSource={RelativeSource Self}}">
+                                                <MenuItem Header="新建标签" Style="{StaticResource MenuContextItem}" Click="TabMenuNew_Click" />
+                                                <MenuItem Header="复制此标签" Style="{StaticResource MenuContextItem}" Click="TabMenuDuplicate_Click" />
+                                                <MenuItem Header="复制文件夹路径" Style="{StaticResource MenuContextItem}" Click="TabMenuCopyPath_Click" />
+                                                <Separator Style="{StaticResource MenuSeparator}" />
+                                                <MenuItem Header="关闭" Style="{StaticResource MenuContextItem}" Click="TabMenuClose_Click" />
+                                                <MenuItem Header="关闭其他标签" Style="{StaticResource MenuContextItem}" Click="TabMenuCloseOthers_Click" />
+                                                <MenuItem Header="关闭右侧标签" Style="{StaticResource MenuContextItem}" Click="TabMenuCloseRight_Click" />
+                                            </ContextMenu>
+                                        </Border.ContextMenu>
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="TitleText" Text="{Binding Title}"
+                                                       Margin="10,0,4,0"
+                                                       VerticalAlignment="Center"
+                                                       FontSize="{DynamicResource FontSizeBase}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Foreground="{DynamicResource TabInactiveForeground}" />
+                                            <Button Grid.Column="1" Style="{StaticResource TabCloseButton}"
+                                                    Content="×" Margin="0,0,5,0"
+                                                    Click="TabClose_Click"
+                                                    ToolTip="关闭标签" />
+                                        </Grid>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                            <Setter TargetName="TabBorder" Property="Background"
+                                                    Value="{DynamicResource TabActiveBackground}" />
+                                            <Setter TargetName="TitleText" Property="Foreground"
+                                                    Value="{DynamicResource TabActiveForeground}" />
+                                            <Setter TargetName="TitleText" Property="FontWeight" Value="SemiBold" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Button Style="{StaticResource NewTabButton}" Content="+"
+                                Click="NewTab_Click" ToolTip="新建标签 (Ctrl+T)" />
+                    </StackPanel>
+                </ScrollViewer>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal"
+                            VerticalAlignment="Center" Margin="4,0,6,0">
+                    <Button Style="{StaticResource CaptionButton}" Content="─"
+                            Click="Minimize_Click" ToolTip="最小化" />
+                    <Button x:Name="MaximizeButton" Style="{StaticResource CaptionButton}" Content="□"
+                            Click="MaximizeRestore_Click" ToolTip="最大化" />
+                    <Button Style="{StaticResource CloseCaptionButton}" Content="×"
+                            Click="CloseWindow_Click" ToolTip="关闭" />
+                </StackPanel>
+            </Grid>
+
+            <!-- ============ 收藏栏（位于标签栏正下方） ============ -->
+            <Border Grid.Row="1" Background="{DynamicResource FavoriteBarBackground}"
+                    BorderBrush="{DynamicResource BorderSoft}" BorderThickness="0,0,0,1">
+                <ScrollViewer HorizontalScrollBarVisibility="Hidden"
+                              VerticalScrollBarVisibility="Disabled"
+                              PreviewMouseWheel="FavoriteScroller_PreviewMouseWheel">
+                    <StackPanel Orientation="Horizontal" Margin="10,0,8,0"
+                                VerticalAlignment="Center">
+                        <ItemsControl x:Name="FavoriteItems" ItemsSource="{Binding Bookmarks}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <!-- 右键菜单在代码里统一弹出（见 FavoriteItem_RightButtonUp）：
+                                         DataTemplate 里挂 ContextMenu + PlacementTarget 绑定在某些
+                                         时机拿不到数据上下文，索性不依赖绑定，改成显式打开。 -->
+                                    <Button Style="{StaticResource FavoriteButton}"
+                                            Content="{Binding Name}"
+                                            Tag="{Binding Path}"
+                                            ToolTip="{Binding Path}"
+                                            Click="Favorite_Click"
+                                            PreviewMouseRightButtonUp="FavoriteItem_RightButtonUp" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Button Style="{StaticResource FavoriteButton}" Content="+ 收藏当前目录"
+                                Foreground="{DynamicResource TextSecondary}"
+                                Margin="6,0,0,0" Click="AddFavorite_Click" ToolTip="收藏当前目录 (Ctrl+D)" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <!-- ============ 工具栏 / 地址栏 ============ -->
+            <Grid Grid.Row="2" Background="{DynamicResource ToolbarBackground}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" MinWidth="200" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,4,0">
+                    <Button x:Name="NavPaneButton" Style="{StaticResource ToolButton}" Content="☰"
+                            Click="ToggleNavPane_Click" ToolTip="显示/隐藏导航窗格 (Ctrl+B)" />
+                    <Button x:Name="BackButton" Style="{StaticResource ToolButton}" Content="←"
+                            Click="Back_Click" ToolTip="后退 (Alt+←)" />
+                    <Button x:Name="ForwardButton" Style="{StaticResource ToolButton}" Content="→"
+                            Click="Forward_Click" ToolTip="前进 (Alt+→)" />
+                    <Button x:Name="UpButton" Style="{StaticResource ToolButton}" Content="↑"
+                            Click="Up_Click" ToolTip="上一级 (Alt+↑)" />
+                    <Button x:Name="RefreshButton" Style="{StaticResource ToolButton}" Content="↻"
+                            Click="Refresh_Click" ToolTip="刷新 (F5)" />
+                    <Button x:Name="ViewModeButton" Style="{StaticResource ToolButton}" Content="▦"
+                            Click="ViewModeButton_Click" ToolTip="查看方式" />
+
+                    <!-- 查看方式：与资源管理器一致，一个设置统管所有目录（此电脑除外） -->
+                    <Popup x:Name="ViewModePopup" AllowsTransparency="True" StaysOpen="False"
+                           PlacementTarget="{Binding ElementName=ViewModeButton}"
+                           Placement="Bottom" HorizontalOffset="-18" VerticalOffset="6"
+                           PopupAnimation="Fade">
+                        <Grid Margin="0,0,22,20">
+                            <Border Background="{DynamicResource MenuBackground}" CornerRadius="8"
+                                    BorderBrush="{DynamicResource BorderSoft}" BorderThickness="1">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="16" ShadowDepth="2"
+                                                      Opacity="0.16" Color="#000000" />
+                                </Border.Effect>
+                            </Border>
+
+                            <Border Style="{StaticResource MenuPanel}">
+                                <StackPanel Width="196">
+                                    <TextBlock Text="查看方式" Style="{StaticResource MenuSectionText}" />
+
+                                    <Button Style="{StaticResource MenuItemButton}" Tag="extraLargeIcons"
+                                            Click="ViewModeOption_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="超大图标" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="ViewCheckExtraLargeIcons" Grid.Column="1"
+                                                       VerticalAlignment="Center" Margin="8,0,0,0"
+                                                       FontSize="{DynamicResource FontSizeLg}"
+                                                       Foreground="{DynamicResource AccentBrush}" />
+                                        </Grid>
+                                    </Button>
+
+                                    <Button Style="{StaticResource MenuItemButton}" Tag="largeIcons"
+                                            Click="ViewModeOption_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="大图标" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="ViewCheckLargeIcons" Grid.Column="1"
+                                                       VerticalAlignment="Center" Margin="8,0,0,0"
+                                                       FontSize="{DynamicResource FontSizeLg}"
+                                                       Foreground="{DynamicResource AccentBrush}" />
+                                        </Grid>
+                                    </Button>
+
+                                    <Button Style="{StaticResource MenuItemButton}" Tag="mediumIcons"
+                                            Click="ViewModeOption_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="中图标" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="ViewCheckMediumIcons" Grid.Column="1"
+                                                       VerticalAlignment="Center" Margin="8,0,0,0"
+                                                       FontSize="{DynamicResource FontSizeLg}"
+                                                       Foreground="{DynamicResource AccentBrush}" />
+                                        </Grid>
+                                    </Button>
+
+                                    <Button Style="{StaticResource MenuItemButton}" Tag="smallIcons"
+                                            Click="ViewModeOption_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="小图标" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="ViewCheckSmallIcons" Grid.Column="1"
+                                                       VerticalAlignment="Center" Margin="8,0,0,0"
+                                                       FontSize="{DynamicResource FontSizeLg}"
+                                                       Foreground="{DynamicResource AccentBrush}" />
+                                        </Grid>
+                                    </Button>
+
+                                    <Button Style="{StaticResource MenuItemButton}" Tag="list"
+                                            Click="ViewModeOption_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="列表" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="ViewCheckList" Grid.Column="1"
+                                                       VerticalAlignment="Center" Margin="8,0,0,0"
+                                                       FontSize="{DynamicResource FontSizeLg}"
+                                                       Foreground="{DynamicResource AccentBrush}" />
+                                        </Grid>
+                                    </Button>
+
+                                    <Button Style="{StaticResource MenuItemButton}" Tag="details"
+                                            Click="ViewModeOption_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="详细信息" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="ViewCheckDetails" Grid.Column="1"
+                                                       VerticalAlignment="Center" Margin="8,0,0,0"
+                                                       FontSize="{DynamicResource FontSizeLg}"
+                                                       Foreground="{DynamicResource AccentBrush}" />
+                                        </Grid>
+                                    </Button>
+
+                                    <Button Style="{StaticResource MenuItemButton}" Tag="tiles"
+                                            Click="ViewModeOption_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="平铺" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="ViewCheckTiles" Grid.Column="1"
+                                                       VerticalAlignment="Center" Margin="8,0,0,0"
+                                                       FontSize="{DynamicResource FontSizeLg}"
+                                                       Foreground="{DynamicResource AccentBrush}" />
+                                        </Grid>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Popup>
+                </StackPanel>
+
+                <!-- 地址栏：默认显示面包屑，点空白处或 Ctrl+L 切成文本输入 -->
+                <Border x:Name="AddressBarHost" Grid.Column="1" Style="{StaticResource AddressBarBorder}"
+                        Margin="4,0,0,0" VerticalAlignment="Center"
+                        MouseLeftButtonDown="AddressBarHost_MouseLeftButtonDown">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="▤" Margin="11,0,4,0" VerticalAlignment="Center"
+                                   FontSize="{DynamicResource FontSizeBase}"
+                                   Foreground="{DynamicResource TextSecondary}" />
+
+                        <Grid x:Name="AddressContent" Grid.Column="1" Margin="0,0,6,0" ClipToBounds="True">
+                            <Grid x:Name="CrumbHost">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <Button x:Name="CrumbOverflowButton" Grid.Column="0" Content="«"
+                                        Style="{StaticResource CrumbOverflowButton}"
+                                        Visibility="Collapsed"
+                                        Click="CrumbOverflow_Click"
+                                        ToolTip="显示被折叠的上层目录" />
+
+                                <StackPanel x:Name="CrumbPanel" Grid.Column="1"
+                                            Orientation="Horizontal" VerticalAlignment="Center"
+                                            ClipToBounds="True" SizeChanged="CrumbPanel_SizeChanged" />
+                            </Grid>
+
+                            <TextBox x:Name="AddressBox" Style="{StaticResource AddressTextBox}"
+                                     Margin="1,0,2,0" Visibility="Collapsed"
+                                     KeyDown="AddressBox_KeyDown"
+                                     GotKeyboardFocus="AddressBox_GotKeyboardFocus"
+                                     LostKeyboardFocus="AddressBox_LostKeyboardFocus" />
+                        </Grid>
+                    </Grid>
+                </Border>
+
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal"
+                            VerticalAlignment="Center" Margin="0,0,10,0">
+                    <Button x:Name="ThemeButton" Style="{StaticResource ToolButton}" Content="☾"
+                            Click="ToggleTheme_Click" ToolTip="切换明暗主题" />
+                    <Button x:Name="SettingsButton" Style="{StaticResource ToolButton}" Content="⚙"
+                            Click="SettingsButton_Click" ToolTip="接管与设置" />
+
+                    <Popup x:Name="SettingsPopup" AllowsTransparency="True" StaysOpen="False"
+                           PlacementTarget="{Binding ElementName=SettingsButton}"
+                           Placement="Bottom" HorizontalOffset="-296" VerticalOffset="6"
+                           PopupAnimation="Fade">
+                        <!-- 阴影单独一层：DropShadowEffect 会把子元素一起栅格化，文字会发虚 -->
+                        <Grid Margin="0,0,24,22">
+                            <Border Background="{DynamicResource MenuBackground}" CornerRadius="8"
+                                    BorderBrush="{DynamicResource BorderSoft}" BorderThickness="1">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="16" ShadowDepth="2"
+                                                      Opacity="0.16" Color="#000000" />
+                                </Border.Effect>
+                            </Border>
+
+                            <Border Style="{StaticResource MenuPanel}">
+                                <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel Width="286">
+                                    <TextBlock Text="界面" Style="{StaticResource MenuSectionText}" />
+
+                                    <Button Style="{StaticResource MenuItemButton}" Click="ToggleNavPane_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="左侧导航窗格" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="NavPaneCheck" Grid.Column="1" VerticalAlignment="Center"
+                                                       FontSize="{DynamicResource FontSizeLg}" Margin="8,0,0,0"
+                                                       Foreground="{DynamicResource AccentBrush}" />
+                                        </Grid>
+                                    </Button>
+
+                                    <TextBlock Text="字体大小" Style="{StaticResource MenuSectionText}"
+                                               Margin="10,6,10,4" />
+
+                                    <Grid Margin="6,0,6,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="FontSmallButton" Grid.Column="0"
+                                                Style="{StaticResource FontOptionButton}" Content="小"
+                                                Click="FontSizeOption_Click" Tag="small" />
+                                        <Button x:Name="FontNormalButton" Grid.Column="1"
+                                                Style="{StaticResource FontOptionButton}" Content="标准"
+                                                Click="FontSizeOption_Click" Tag="normal" />
+                                        <Button x:Name="FontLargeButton" Grid.Column="2"
+                                                Style="{StaticResource FontOptionButton}" Content="大"
+                                                Click="FontSizeOption_Click" Tag="large" />
+                                        <Button x:Name="FontHugeButton" Grid.Column="3"
+                                                Style="{StaticResource FontOptionButton}" Content="特大"
+                                                Click="FontSizeOption_Click" Tag="huge" />
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource BorderSoft}" Margin="8,2,8,6" />
+
+                                    <TextBlock Text="文件显示" Style="{StaticResource MenuSectionText}" />
+
+                                    <Button Style="{StaticResource MenuItemButton}" Click="ToggleShowHidden_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="显示隐藏文件" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="HiddenFilesCheck" Grid.Column="1" VerticalAlignment="Center"
+                                                       FontSize="{DynamicResource FontSizeLg}" Margin="8,0,0,0"
+                                                       Foreground="{DynamicResource AccentBrush}" />
+                                        </Grid>
+                                    </Button>
+
+                                    <Button Style="{StaticResource MenuItemButton}" Click="ToggleShowSystemFiles_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="显示系统文件" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="SystemFilesCheck" Grid.Column="1" VerticalAlignment="Center"
+                                                       FontSize="{DynamicResource FontSizeLg}" Margin="8,0,0,0"
+                                                       Foreground="{DynamicResource AccentBrush}" />
+                                        </Grid>
+                                    </Button>
+
+                                    <Button Style="{StaticResource MenuItemButton}" Click="ToggleShowExtensions_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="显示文件扩展名" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="ExtensionsCheck" Grid.Column="1" VerticalAlignment="Center"
+                                                       FontSize="{DynamicResource FontSizeLg}" Margin="8,0,0,0"
+                                                       Foreground="{DynamicResource AccentBrush}" />
+                                        </Grid>
+                                    </Button>
+
+                                    <TextBlock x:Name="FolderOptionsHintText" Style="{StaticResource MenuHintText}"
+                                               Text="Windows 全局设置，资源管理器同样生效"
+                                               Margin="10,2,10,6" TextWrapping="Wrap" />
+
+                                    <Button Style="{StaticResource MenuItemButton}" Click="OpenFolderOptions_Click">
+                                        <TextBlock Text="打开系统「文件夹选项」…" />
+                                    </Button>
+
+                                    <Border Height="1" Background="{DynamicResource BorderSoft}" Margin="8,2,8,6" />
+
+                                    <TextBlock Text="系统接管" Style="{StaticResource MenuSectionText}" />
+
+                                    <Button Style="{StaticResource MenuItemButton}" Click="ToggleTakeover_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="接管文件夹双击" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="TakeoverCheck" Grid.Column="1" VerticalAlignment="Center"
+                                                       FontSize="{DynamicResource FontSizeLg}" Margin="8,0,0,0"
+                                                       Foreground="{DynamicResource AccentBrush}" />
+                                        </Grid>
+                                    </Button>
+
+                                    <TextBlock x:Name="TakeoverStatusText" Style="{StaticResource MenuHintText}"
+                                               Text="—" Margin="10,0,10,6" />
+
+                                    <Button Style="{StaticResource MenuItemButton}" Click="ToggleExplorerTakeover_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="接管系统文件管理器窗口" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="ExplorerTakeoverCheck" Grid.Column="1" VerticalAlignment="Center"
+                                                       FontSize="{DynamicResource FontSizeLg}" Margin="8,0,0,0"
+                                                       Foreground="{DynamicResource AccentBrush}" />
+                                        </Grid>
+                                    </Button>
+
+                                    <TextBlock x:Name="ExplorerTakeoverStatusText" Style="{StaticResource MenuHintText}"
+                                               Text="—" Margin="10,0,10,6" />
+
+                                    <Button Style="{StaticResource MenuItemButton}" Click="ToggleFileDialogSync_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="打开/保存对话框跟随目录" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="FileDialogSyncCheck" Grid.Column="1" VerticalAlignment="Center"
+                                                       FontSize="{DynamicResource FontSizeLg}" Margin="8,0,0,0"
+                                                       Foreground="{DynamicResource AccentBrush}" />
+                                        </Grid>
+                                    </Button>
+
+                                    <TextBlock x:Name="FileDialogSyncStatusText" Style="{StaticResource MenuHintText}"
+                                               Text="—" Margin="10,0,10,6" />
+
+                                    <Button Style="{StaticResource MenuItemButton}" Click="ToggleCloseToTray_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="关闭窗口时留在托盘" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="CloseToTrayCheck" Grid.Column="1" VerticalAlignment="Center"
+                                                       FontSize="{DynamicResource FontSizeLg}" Margin="8,0,0,0"
+                                                       Foreground="{DynamicResource AccentBrush}" />
+                                        </Grid>
+                                    </Button>
+
+                                    <TextBlock x:Name="CloseToTrayStatusText" Style="{StaticResource MenuHintText}"
+                                               Text="—" Margin="10,0,10,6" />
+
+                                    <Button Style="{StaticResource MenuItemButton}" Click="ToggleAutoStart_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="随 Windows 启动" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="AutoStartCheck" Grid.Column="1" VerticalAlignment="Center"
+                                                       FontSize="{DynamicResource FontSizeLg}" Margin="8,0,0,0"
+                                                       Foreground="{DynamicResource AccentBrush}" />
+                                        </Grid>
+                                    </Button>
+
+
+                                    <Border Height="1" Background="{DynamicResource BorderSoft}" Margin="8,6,8,6" />
+
+                                    <Button Style="{StaticResource MenuItemButton}" Click="RestoreDefaults_Click">
+                                        <TextBlock Text="还原为系统默认" />
+                                    </Button>
+                                    <Button Style="{StaticResource MenuItemButton}" Click="OpenConfigFolder_Click">
+                                        <TextBlock Text="打开配置目录" />
+                                    </Button>
+
+                                    <TextBlock x:Name="VersionText" Style="{StaticResource MenuHintText}"
+                                               Text="NanoExplorer" Margin="10,8,10,4" />
+                                </StackPanel>
+                                </ScrollViewer>
+                            </Border>
+                        </Grid>
+                    </Popup>
+                </StackPanel>
+            </Grid>
+
+            <!-- ============ 提示条（输入无效、导航失败等就地提示） ============ -->
+            <Border x:Name="InfoBar" Grid.Row="3" Height="32" Visibility="Collapsed"
+                    Background="{DynamicResource InfoBarBackground}"
+                    BorderBrush="{DynamicResource InfoBarBorder}" BorderThickness="0,0,0,1">
+                <Grid Margin="12,0,6,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="⚠" FontSize="{DynamicResource FontSizeBase}" Margin="0,0,8,0"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource InfoBarForeground}" />
+                    <TextBlock x:Name="InfoBarText" Grid.Column="1" FontSize="{DynamicResource FontSizeBase}"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource InfoBarForeground}" />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
+                                Margin="10,0,0,0">
+                        <Button x:Name="InfoBarAction" Style="{StaticResource InfoBarActionButton}"
+                                Visibility="Collapsed" Click="InfoBarAction_Click" />
+                        <Button x:Name="InfoBarAction2" Style="{StaticResource InfoBarActionButton}"
+                                Visibility="Collapsed" Click="InfoBarAction2_Click" />
+                    </StackPanel>
+                    <Button Grid.Column="3" Style="{StaticResource TabCloseButton}" Content="×"
+                            Margin="6,0,0,0" Click="InfoBarClose_Click" ToolTip="关闭提示" />
+                </Grid>
+            </Border>
+
+            <!-- ============ 内容区：导航窗格 + 系统文件视图 ============ -->
+            <Grid Grid.Row="4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="NavPaneColumn" Width="0" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- 左侧导航窗格：完全对齐资源管理器的目录树（快速访问 / 此电脑 / 网络 / 控制面板），
+                     每个目录都能用加号减号逐级展开 -->
+                <Border x:Name="NavPane" Grid.Column="0" Width="220" Visibility="Collapsed"
+                        Background="{DynamicResource SidePaneBackground}"
+                        BorderBrush="{DynamicResource BorderSoft}" BorderThickness="0,0,1,0">
+                    <TreeView x:Name="NavTree"
+                              Style="{StaticResource NavTree}"
+                              SelectedItemChanged="NavTree_SelectedItemChanged"
+                              PreviewMouseLeftButtonDown="NavTree_PreviewMouseLeftButtonDown"
+                              PreviewMouseRightButtonUp="NavTree_PreviewMouseRightButtonUp" />
+                </Border>
+
+                <Grid x:Name="ViewHostGrid" Grid.Column="1"
+                      Background="{DynamicResource WindowBackground}">
+                    <!-- “此电脑”用自绘视图：盘符要显示图标、可用/总容量和占用条，
+                         系统视图画不出来 -->
+                    <views:ThisPcView x:Name="ThisPcPanel" Visibility="Collapsed"
+                                      OpenRequested="ThisPcPanel_OpenRequested" />
+
+                    <!-- 控制面板不再由本程序绘制：点侧栏那一项直接交给系统打开 -->
+                </Grid>
+            </Grid>
+
+            <!-- ============ 状态栏（对齐 Windows 资源管理器：左边项数，右边详情） ============ -->
+            <Border Grid.Row="5" Background="{DynamicResource StatusBarBackground}"
+                    BorderBrush="{DynamicResource BorderSoft}" BorderThickness="0,1,0,0">
+                <Grid Margin="12,0,12,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="StatusItemsText" FontSize="{DynamicResource FontSizeSmPlus}"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextPrimary}" />
+                        <TextBlock x:Name="StatusSelectionText" FontSize="{DynamicResource FontSizeSmPlus}"
+                                   Margin="14,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextPrimary}" />
+                    </StackPanel>
+
+                    <TextBlock x:Name="StatusDetailText" Grid.Column="1"
+                               FontSize="{DynamicResource FontSizeSmPlus}"
+                               Margin="18,0,16,0" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" TextAlignment="Right"
+                               Foreground="{DynamicResource TextSecondary}" />
+
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>
