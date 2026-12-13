@@ -835,19 +835,22 @@ taskkill /F /IM NanoExplorer.exe
 # 1) 改 csproj 里的 <Version> / <FileVersion>，改 tools/make_package.py 的 VERSION 与 README.txt 章节
 dotnet build src/NanoExplorer/NanoExplorer.csproj -c Release     # 目标：0 警告 0 错误
 
-# 2) 出包 + 自动上传（提交、打 v<ver> 标签、push 到 GitHub）
+# 2) 出包 + 自动上传（提交 → 打 v<ver> 标签 → push → 建 Release 挂包）
 python tools/make_package.py              # 想只出包不联网：加 --no-push
 
 # 3) 覆盖部署用的 exe
 cp -f src/NanoExplorer/bin/Release/net48/NanoExplorer.exe dist/NanoExplorer.exe
 ```
 
-- **凭据**：存在本机 `~/.git-credentials`（`credential.helper=store`），仓库里不含任何 token，
-  公开 clone 的人拿到的是干净源码。
+一步 `make_package.py` 会完成四件事：生成 `dist/NanoExplorer-<ver>/` 与 `.7z` / `-win64.zip` →
+`git add -A` + 提交「NanoExplorer <ver>：发版」→ 打/移动 `v<ver>` 标签 → 推送并在 GitHub 上
+建好同版本的 Release，把两个包作为附件挂上去。任一环节失败只打印原因，不推翻已生成的包。
+
+- **凭据**：git 用本机 `~/.git-credentials`（`credential.helper=store`），建 Release 用
+  `~/.gh_token` 或环境变量 `GH_TOKEN`。两者都在仓库外，**仓库里不含任何 token**。
 - **入库范围**：源码、`tools/`、`README.md`、`dist/`（每个版本的目录 + `.7z` + `-win64.zip`）。
   `bin/`、`obj/`、`.tmp/`（本机验证工程）、`shot/`、`.workbuddy/` 都在 `.gitignore` 里。
-- **推送失败不影响出包**：脚本只打印原因，包已经生成好；修好网络后重跑一次即可
-  （标签已存在会复用，提交已有则跳过）。
+- **首次推送 31MB**（dist 占 30MB），会跑几分钟，不是卡死。
 
 ## 系统接管怎么撤销
 
