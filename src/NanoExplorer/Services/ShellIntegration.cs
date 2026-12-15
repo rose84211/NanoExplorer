@@ -462,10 +462,32 @@ namespace NanoExplorer.Services
         /// </summary>
         internal static void RemoveLegacyElevationTasks()
         {
-            bool a = RunSchtasks("/Delete /TN \"" + LogonTaskName + "\" /F");
-            bool b = RunSchtasks("/Delete /TN \"" + LegacyElevatedTaskName + "\" /F");
+            // 0.9.37 起先看计划任务缓存里有没有这两个任务，没有就不起 schtasks.exe：
+            // 全新安装时本来就没有旧任务，白白起两个进程只会让安装行为更像可疑程序。
+            bool a = !LegacyTaskLikelyExists(LogonTaskName) || RunSchtasks("/Delete /TN \"" + LogonTaskName + "\" /F");
+            bool b = !LegacyTaskLikelyExists(LegacyElevatedTaskName) || RunSchtasks("/Delete /TN \"" + LegacyElevatedTaskName + "\" /F");
 
             if (a || b) App.Diag("已清理旧版计划任务: logon=" + a + " elevated=" + b);
+        }
+
+        /// <summary>
+        /// 旧计划任务是否可能存在：查任务计划缓存的注册表项，查不到就不用起 schtasks.exe。
+        /// 读不了注册表（无权限/异常）时按"可能存在"处理，保持原来的清理行为。
+        /// </summary>
+        private static bool LegacyTaskLikelyExists(string taskName)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(
+                    @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\" + taskName, false))
+                {
+                    return key != null;
+                }
+            }
+            catch (Exception)
+            {
+                return true;
+            }
         }
 
         private static void DeleteRunValue()

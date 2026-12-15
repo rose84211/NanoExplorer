@@ -23,7 +23,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "src", "NanoExplorer", "bin", "Release", "net48")
 DIST = os.path.join(ROOT, "dist")
-VERSION = "0.9.36"
+VERSION = "0.9.37"
 
 # 上传目标（GitHub）。凭据不入库：见 gh_token()。
 OWNER = "rose84211"
@@ -31,6 +31,53 @@ REPO = "NanoExplorer"
 VERSION_ARCHIVE = "NanoExplorer-%s.7z" % VERSION
 VERSION_ARCHIVE_ZIP = "NanoExplorer-%s-win64.zip" % VERSION
 VERSION_SETUP = "NanoExplorer-%s-Setup.exe" % VERSION
+
+# 可选代码签名：给主程序和安装器做 Authenticode 签名（减少 SmartScreen / 360 拦截的根本办法）。
+# 设置环境变量后打包时自动签：先签主程序，再把它嵌进安装器，最后签安装器本身；未设置则跳过。
+#   NANOEXPLORER_SIGN_PFX      .pfx 证书路径
+#   NANOEXPLORER_SIGN_PASSWORD 证书密码（无密码可不设）
+#   NANOEXPLORER_SIGNTOOL      可选：指定 signtool.exe 路径
+SIGN_PFX = os.environ.get("NANOEXPLORER_SIGN_PFX", "")
+SIGN_PASSWORD = os.environ.get("NANOEXPLORER_SIGN_PASSWORD", "")
+SIGN_TIMESTAMP_URL = "http://timestamp.digicert.com"
+
+
+def find_signtool():
+    cand = os.environ.get("NANOEXPLORER_SIGNTOOL", "")
+    if cand and os.path.exists(cand):
+        return cand
+    kits = r"C:\Program Files (x86)\Windows Kits\10\bin"
+    if os.path.isdir(kits):
+        found = []
+        for ver in os.listdir(kits):
+            p = os.path.join(kits, ver, "x64", "signtool.exe")
+            if os.path.exists(p):
+                found.append(p)
+        if found:
+            return sorted(found)[-1]
+    return None
+
+
+def sign_file(path):
+    """给单个 exe 签名。没配证书直接跳过；配了证书却签失败就终止出包，不能悄悄发未签名的包。"""
+    if not SIGN_PFX:
+        return False
+    tool = find_signtool()
+    if not tool:
+        print("签名：找不到 signtool.exe（安装 Windows SDK 或设 NANOEXPLORER_SIGNTOOL）")
+        sys.exit(1)
+    cmd = [tool, "sign", "/fd", "sha256", "/f", SIGN_PFX,
+           "/tr", SIGN_TIMESTAMP_URL, "/td", "sha256"]
+    if SIGN_PASSWORD:
+        cmd += ["/p", SIGN_PASSWORD]
+    cmd.append(path)
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        print("签名失败: %s" % os.path.basename(path))
+        print((r.stdout or "") + (r.stderr or ""))
+        sys.exit(1)
+    print("已签名: %s" % os.path.basename(path))
+    return True
 
 # 安装/卸载只在"从旧版本升级"时需要用管理员权限：旧版（≤0.9.17）以管理员运行，
 # 普通权限既杀不掉那个进程，也删不掉它注册的两个计划任务。程序本身不再需要提权。
@@ -541,6 +588,28 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
     （自动化验证与诊断自检依赖它）。
   · 未预期异常的弹窗：开着日志时照旧提示"已记录到日志：<安装目录>"；关着时只显示异常信息，
     并提示可在设置菜单（齿轮按钮）里打开「记录运行日志」后再反馈问题。
+
+三十、继续降低杀软误报（0.9.37）
+  · 背景：0.9.35 去掉了自复制和 cmd 自删，但安装器仍是未签名的单文件 exe，
+    在部分电脑上仍会被 360 等国产杀软按启发式拦截。0.9.37 再把像木马投递器的行为特征拆掉：
+      - 创建快捷方式不再调用 WScript.Shell 脚本宿主，改用系统原生 IShellLink 接口写 .lnk；
+      - 安装后的"注册接管 + 开机启动"合并成一次调用（NanoExplorer.exe /register /autostart
+        或 /register /noautostart），安装器不再连续起两个隐藏子进程；
+      - /register 时先查计划任务缓存，本机没有旧版计划任务就不再白起 schtasks.exe；
+      - 卸载时自我移除改名为 .tmp（不再用 .tmp.exe），少一个"把 exe 藏到临时目录"的特征。
+  · 如果仍然被拦截，按这个顺序处理：
+      1) 到 360 误报反馈页提交样本：https://open.soft.360.cn/report.php
+         上传 NanoExplorer-<版本>-Setup.exe，填写邮箱、误报截图和说明（官方称 1~2 个工作日处理）。
+         建议把 zip/7z 里的 NanoExplorer.exe 也单独提交一次（两个是不同文件，会分别判定）。
+      2) 到 360 软件开放平台 https://open.soft.360.cn/ 登记软件做人工 + 多引擎检测，
+         让后续版本有稳定的白名单来源。
+      3) 根本办法是代码签名：给主程序和安装器购买代码签名证书（OV/EV）。打包脚本已支持：
+         设置环境变量 NANOEXPLORER_SIGN_PFX（.pfx 路径）和 NANOEXPLORER_SIGN_PASSWORD，
+         再运行 python tools/make_package.py，会自动用 signtool 先签主程序、再签安装器。
+      4) 临时绕过：在 360 的恢复区把被隔离的文件恢复并加入信任；或解压 zip/7z 后
+         直接运行 NanoExplorer.exe（不走安装器）。
+  · 说明：未签名的单文件安装器本质上就是"释放并运行内嵌 exe"，无论怎么改都可能被个别
+    启发式引擎误判；要稳定不被告警，最终还是要靠代码签名 + 厂商白名单。
 """.replace("%VER%", VERSION)
 
 
@@ -557,6 +626,8 @@ def main():
         shutil.rmtree(stage)
     os.makedirs(stage)
 
+    # 有证书就先签主程序，再把签过名的主程序嵌进安装器
+    sign_file(os.path.join(BIN, "NanoExplorer.exe"))
     for f in ("NanoExplorer.exe", "NanoExplorer.exe.config"):
         shutil.copy2(os.path.join(BIN, f), os.path.join(stage, f))
 
@@ -568,6 +639,7 @@ def main():
         sys.exit(1)
     setup_src = os.path.join(ROOT, "tools", "setup", "NanoExplorerSetup", "bin", "Release", "net48",
                              "NanoExplorerSetup.exe")
+    sign_file(setup_src)
     shutil.copy2(setup_src, os.path.join(stage, VERSION_SETUP))
     shutil.copy2(setup_src, os.path.join(DIST, VERSION_SETUP))
     print("安装程序: %s (%.0f KB)" % (VERSION_SETUP, os.path.getsize(setup_src) / 1024))

@@ -163,7 +163,8 @@ namespace NanoExplorer.Services
         /// </summary>
         private static bool MoveSelfOut(string selfPath, string target)
         {
-            string name = "NanoExplorer-uninstall-" + Guid.NewGuid().ToString("N") + ".tmp.exe";
+            // 不带 .exe 后缀：只是个等系统清理的占位文件，也少一个"把 exe 改名藏进临时目录"的杀软特征。
+            string name = "NanoExplorer-uninstall-" + Guid.NewGuid().ToString("N") + ".tmp";
             string parent = Path.GetDirectoryName(target);
             string[] candidates =
             {

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using Microsoft.Win32;
 
@@ -278,19 +279,15 @@ namespace NanoExplorerSetup
 
             var warnings = new List<string>();
 
-            // 2) 注册系统接管（只写 HKCU：文件夹 / 盘符 / 此电脑）
-            report("注册系统接管（文件夹 / 盘符 / 此电脑）...");
+            // 2) 注册系统接管（只写 HKCU：文件夹 / 盘符 / 此电脑）+ 开机启动
+            //    0.9.37 起合并成一次调用：以前先 /register 再 /autostart|/noautostart 各起一次
+            //    隐藏子进程，安装器连续起两个隐藏进程的行为很像木马投递器，能少一次是一次。
+            report("注册系统接管（文件夹 / 盘符 / 此电脑）并设置开机启动 ...");
             int code;
-            if (!RunHidden(exePath, "/register", 30000, out code) || code != 0)
+            string initArgs = autoStart ? "/register /autostart" : "/register /noautostart";
+            if (!RunHidden(exePath, initArgs, 30000, out code) || code != 0)
             {
-                warnings.Add("注册系统打开方式未成功（可能是安全软件拦截），装好后可在程序右上角 ⚙ 菜单里重试");
-            }
-
-            // 3) 开机启动
-            report("设置开机启动 ...");
-            if (!RunHidden(exePath, autoStart ? "/autostart" : "/noautostart", 15000, out code) || code != 0)
-            {
-                warnings.Add("开机启动设置未成功（可稍后在程序 ⚙ 菜单里重试）");
+                warnings.Add("注册系统打开方式或开机启动未成功（可能是安全软件拦截），装好后可在程序右上角设置菜单里重试");
             }
 
             // 4) 快捷方式
@@ -724,7 +721,8 @@ namespace NanoExplorerSetup
         /// </summary>
         private static bool MoveRunningSelfOut(string selfPath, string target)
         {
-            string name = "NanoExplorer-uninstall-" + Guid.NewGuid().ToString("N") + ".tmp.exe";
+            // 不带 .exe 后缀：只是个等系统清理的占位文件，也少一个"把 exe 改名藏进临时目录"的杀软特征。
+            string name = "NanoExplorer-uninstall-" + Guid.NewGuid().ToString("N") + ".tmp";
             string parent = Path.GetDirectoryName(target);
             string[] candidates =
             {
@@ -787,7 +785,11 @@ namespace NanoExplorerSetup
         }
     }
 
-    /// <summary>桌面 / 开始菜单快捷方式（走系统自带的 WScript.Shell，不依赖额外组件）。</summary>
+    /// <summary>
+    /// 桌面 / 开始菜单快捷方式：直接用系统的 IShellLink + IPersistFile 写 .lnk。
+    /// 0.9.37 起不再走 WScript.Shell 脚本宿主（.NET 程序 + 脚本宿主建快捷方式 + 写启动项
+    /// 是木马投递器的典型组合，杀软启发式很容易盯上）。
+    /// </summary>
     internal static class ShortcutHelper
     {
         private const string ShortcutName = "NanoExplorer.lnk";
@@ -820,34 +822,18 @@ namespace NanoExplorerSetup
                 return false;
             }
 
-            object shell = null;
-            object lnk = null;
+            IShellLinkW link = null;
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(shortcutPath));
 
-                Type shellType = Type.GetTypeFromProgID("WScript.Shell");
-                if (shellType == null)
-                {
-                    error = "系统不支持 WScript.Shell";
-                    return false;
-                }
+                link = (IShellLinkW)new ShellLinkCoClass();
+                link.SetPath(targetExe);
+                link.SetWorkingDirectory(workingDir);
+                link.SetIconLocation(targetExe, 0);
+                link.SetDescription(description);
 
-                shell = Activator.CreateInstance(shellType);
-                lnk = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell,
-                    new object[] { shortcutPath });
-                if (lnk == null)
-                {
-                    error = "无法创建快捷方式";
-                    return false;
-                }
-
-                Type lnkType = lnk.GetType();
-                lnkType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, lnk, new object[] { targetExe });
-                lnkType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, lnk, new object[] { workingDir });
-                lnkType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, lnk, new object[] { targetExe + ",0" });
-                lnkType.InvokeMember("Description", BindingFlags.SetProperty, null, lnk, new object[] { description });
-                lnkType.InvokeMember("Save", BindingFlags.InvokeMethod, null, lnk, null);
+                ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Save(shortcutPath, true);
                 return true;
             }
             catch (Exception ex)
@@ -857,8 +843,7 @@ namespace NanoExplorerSetup
             }
             finally
             {
-                if (lnk != null) { try { Marshal.FinalReleaseComObject(lnk); } catch (Exception) { } }
-                if (shell != null) { try { Marshal.FinalReleaseComObject(shell); } catch (Exception) { } }
+                if (link != null) { try { Marshal.FinalReleaseComObject(link); } catch (Exception) { } }
             }
         }
 
@@ -874,6 +859,37 @@ namespace NanoExplorerSetup
             {
                 return false;
             }
+        }
+
+        [ComImport]
+        [Guid("00021401-0000-0000-C000-000000000046")]
+        private class ShellLinkCoClass
+        {
+        }
+
+        [ComImport]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        [Guid("000214F9-0000-0000-C000-000000000046")]
+        private interface IShellLinkW
+        {
+            void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszFile, int cchMaxPath, IntPtr pfd, int fFlags);
+            void GetIDList(out IntPtr ppidl);
+            void SetIDList(IntPtr pidl);
+            void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszName, int cchMaxName);
+            void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+            void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszDir, int cchMaxPath);
+            void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string pszDir);
+            void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszArgs, int cchMaxPath);
+            void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
+            void GetHotkey(out short pwHotkey);
+            void SetHotkey(short wHotkey);
+            void GetShowCmd(out int piShowCmd);
+            void SetShowCmd(int iShowCmd);
+            void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconPath, int cchIconPath, out int piIcon);
+            void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
+            void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pszPathRel, int dwReserved);
+            void Resolve(IntPtr hwnd, int fFlags);
+            void SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
         }
     }
 }

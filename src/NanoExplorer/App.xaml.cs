@@ -254,53 +254,57 @@ namespace NanoExplorer
         private void RunMaintenanceCommand(CommandLineOptions options)
         {
             string message;
-            bool ok;
+            bool ok = true;
 
-            // 只管开机启动项（安装脚本用），不碰文件夹动词
+            // 文件夹 / 盘符 / 此电脑的打开方式（安装器、install.cmd 调用）
+            if (options.Register || options.Unregister)
+            {
+                if (options.Unregister)
+                {
+                    ok = ShellIntegration.Uninstall(out message);
+                    ShellIntegration.SetAutoStart(false);
+
+                    // 顺手清掉老版本留下的计划任务（开机启动 + 提权通道），卸载后不留尾巴。
+                    ShellIntegration.RemoveLegacyElevationTasks();
+                }
+                else
+                {
+                    ok = ShellIntegration.Install(out message);
+
+                    // 从 ≤0.9.17 升级上来时，旧的两个计划任务还指着本程序：开机启动那个
+                    // 会以管理员拉起、提权那个已经没人调用。这里（安装/卸载这种一次性路径）
+                    // 顺手清掉；日常启动不做这件事，免得每次开机都多起一个 schtasks 进程。
+                    ShellIntegration.RemoveLegacyElevationTasks();
+                }
+
+                LogInfo("命令行维护: " + message);
+
+                if (!ok)
+                {
+                    MessageBox.Show(message, "NanoExplorer", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                else if (DiagnosticsEnabled)
+                {
+                    LogInfo("命令行维护完成: " + message + " 当前状态=" + ShellIntegration.GetStatus());
+                }
+            }
+
+            // 开机启动项（安装器、install.cmd 调用）。
+            // 0.9.37 起可以和 /register 写在同一条命令行里（/register /autostart），
+            // 安装器只需要起一个隐藏子进程，不再连着起两个。
             if (options.AutoStart || options.AutoStartOff)
             {
                 bool enable = options.AutoStart;
-                ok = ShellIntegration.SetAutoStart(enable);
-                message = enable ? "已写入开机启动项" : "已移除开机启动项";
+                bool autoOk = ShellIntegration.SetAutoStart(enable);
+                string autoMessage = enable ? "已写入开机启动项" : "已移除开机启动项";
 
-                LogInfo("命令行维护: " + message + " 结果=" + ok);
-                if (!ok)
+                LogInfo("命令行维护: " + autoMessage + " 结果=" + autoOk);
+                if (!autoOk)
                 {
-                    MessageBox.Show(message + "失败（可以直接在程序里用 ⚙ 菜单重试）",
+                    ok = false;
+                    MessageBox.Show(autoMessage + "失败（可以直接在程序里用 ⚙ 菜单重试）",
                         "NanoExplorer", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
-
-                Shutdown(ok ? 0 : 1);
-                return;
-            }
-
-            if (options.Unregister)
-            {
-                ok = ShellIntegration.Uninstall(out message);
-                ShellIntegration.SetAutoStart(false);
-
-                // 顺手清掉老版本留下的计划任务（开机启动 + 提权通道），卸载后不留尾巴。
-                ShellIntegration.RemoveLegacyElevationTasks();
-            }
-            else
-            {
-                ok = ShellIntegration.Install(out message);
-
-                // 从 ≤0.9.17 升级上来时，旧的两个计划任务还指着本程序：开机启动那个
-                // 会以管理员拉起、提权那个已经没人调用。这里（安装/卸载这种一次性路径）
-                // 顺手清掉；日常启动不做这件事，免得每次开机都多起一个 schtasks 进程。
-                ShellIntegration.RemoveLegacyElevationTasks();
-            }
-
-            LogInfo("命令行维护: " + message);
-
-            if (!ok)
-            {
-                MessageBox.Show(message, "NanoExplorer", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-            else if (DiagnosticsEnabled)
-            {
-                LogInfo("命令行维护完成: " + message + " 当前状态=" + ShellIntegration.GetStatus());
             }
 
             Shutdown(ok ? 0 : 1);

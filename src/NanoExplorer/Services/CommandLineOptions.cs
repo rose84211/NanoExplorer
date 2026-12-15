@@ -9,9 +9,9 @@ namespace NanoExplorer.Services
     ///   NanoExplorer.exe "D:\Work"      打开指定目录
     ///   NanoExplorer.exe "D:\a.txt"     打开文件所在目录
     ///   /safe                           安全模式：不做任何注册表操作
-    ///   /register                       注册接管后退出（供安装/脚本调用）
+    ///   /register                       注册接管后退出（供安装/脚本调用；可与 /autostart、/noautostart 连用）
     ///   /unregister | /restore          还原系统默认后退出
-    ///   /autostart | /noautostart       写入/移除开机启动项后退出（供安装脚本调用）
+    ///   /autostart | /noautostart       写入/移除开机启动项后退出（供安装脚本调用，可与 /register 连用）
     ///   /uninstall [/silent] [/keepconfig]  卸载本程序（系统「设置 → 应用」卸载项调用）
     ///   /diag                           自检模式（等同环境变量 NANOEXPLORER_DIAG=1）
     ///   /sw                             强制软件渲染（缺省行为）

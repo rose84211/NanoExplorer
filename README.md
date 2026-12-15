@@ -46,6 +46,7 @@ Windows 多标签文件管理器。给系统自带资源管理器套一层 Chrom
 | **接管自愈** | ✅ | 程序被移动后启动时自动修好注册表里的旧路径 |
 | **接管开关** | ✅ | 右上角 ⚙：接管 / 随 Windows 启动 / 导航窗格 / 字体大小 / 还原系统默认 |
 | **运行日志可选** | ✅ | 默认不写日志；右上角 ⚙ → 诊断 → 记录运行日志打开后才写安装目录的 `app.log` / `error.log`（单文件 1MB / 512KB 封顶，防越积越大） |
+| **降低杀软误报** | ✅ | 0.9.37：快捷方式改用原生 IShellLink（不再用 WScript.Shell）、合并隐藏子进程、无旧任务时不调 schtasks、卸载临时名去 `.exe`；支持环境变量配置代码签名 |
 | **最大化不盖任务栏** | ✅ | 拦截 `WM_GETMINMAXINFO` 把最大化限制在显示器工作区，状态栏不会被任务栏挡住 |
 
 ## 构建
@@ -67,7 +68,7 @@ dotnet build -c Release
 python tools/make_package.py      # 产出 dist/NanoExplorer-<版本>-win64.zip
 ```
 
-包内结构（`dist/NanoExplorer-0.9.36/` 是同一份内容，可直接拷贝文件夹）：
+包内结构（`dist/NanoExplorer-0.9.37/` 是同一份内容，可直接拷贝文件夹）：
 
 | 文件 | 用途 |
 |---|---|
@@ -92,7 +93,8 @@ python tools/make_package.py      # 产出 dist/NanoExplorer-<版本>-win64.zip
   安装脚本仍会先检查 .NET Framework 4.8（`Release >= 528040`）。
 - 包内文件名一律 ASCII（中文名在 zip 里没有可靠编码，资源管理器解压常乱码）；中文只出现在**文件内容**里，用 GBK + CRLF，`cmd` 直接能显示。
 - 脚本对应的命令行开关：`/register`、`/unregister`、`/autostart`、`/noautostart`、
-  `/safe`、`/diag`。
+  `/safe`、`/diag`。0.9.37 起 `/register` 可与 `/autostart`、`/noautostart` 写在同一条命令行里
+  （安装器只用一次 `NanoExplorer.exe /register /autostart` 完成接管和开机启动）。
 
 ## 更新记录
 
@@ -124,6 +126,22 @@ python tools/make_package.py      # 产出 dist/NanoExplorer-<版本>-win64.zip
 - **诊断模式不受影响**：`/diag` 或 `NANOEXPLORER_DIAG=1` 仍强制记录，自动化验证照旧可用。
 - **异常弹窗**：日志关闭时未处理异常只显示异常信息并提示可在 ⚙ 菜单打开「记录运行日志」后再反馈；
   开启时仍提示"已记录到日志：<安装目录>"。
+
+**版本 0.9.37 — 进一步降低杀软误报**
+
+- **背景**：0.9.35 去掉自复制与 cmd 自删后，单文件安装器在部分机器上仍会被 360 启发式拦截。
+  本次继续拆掉安装器/卸载流程里像木马投递器的行为特征。
+- **快捷方式不再走脚本宿主**：安装器改用系统原生 `IShellLink` + `IPersistFile` 写 `.lnk`，
+  不再创建 `WScript.Shell` COM（.NET 程序 + 脚本宿主 + 写启动项是典型的木马组合特征）。
+- **合并隐藏子进程**：安装后注册接管与开机启动合并为一次 `NanoExplorer.exe /register /autostart`
+  （或 `/noautostart`），安装器不再连续起两个隐藏进程；两个参数单独使用也仍然有效。
+- **少起一个 schtasks**：`/register` 时先查计划任务缓存，本机没有旧版任务就不再调用 `schtasks.exe` 删除。
+- **卸载自我移除改名**：从 `%TEMP%\NanoExplorer-uninstall-*.tmp.exe` 改为 `*.tmp`，少一个
+  “把 exe 改名藏进临时目录”的特征。
+- **已知边界与建议**：安装器仍是未签名单文件 exe，个别电脑仍可能被 360 等拦截。被拦时依次：
+  到 360 误报反馈页提交 `Setup.exe`（建议连 `NanoExplorer.exe` 一起提交）→ 在 360 软件开放平台
+  登记软件 → 最根本的是代码签名。打包脚本已支持签名：设置 `NANOEXPLORER_SIGN_PFX` /
+  `NANOEXPLORER_SIGN_PASSWORD` 后运行即自动用 signtool 签主程序和安装器。
 
 **版本 0.9.30 — Ctrl+G 当前目录快速跳转（内建）**
 
