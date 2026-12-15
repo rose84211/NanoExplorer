@@ -548,6 +548,25 @@
                                         </Grid>
                                     </Button>
 
+                                    <Border Height="1" Background="{DynamicResource BorderSoft}" Margin="8,2,8,6" />
+
+                                    <TextBlock Text="诊断" Style="{StaticResource MenuSectionText}" />
+
+                                    <Button Style="{StaticResource MenuItemButton}" Click="ToggleLogging_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="记录运行日志" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="LoggingCheck" Grid.Column="1" VerticalAlignment="Center"
+                                                       FontSize="{DynamicResource FontSizeLg}" Margin="8,0,0,0"
+                                                       Foreground="{DynamicResource AccentBrush}" />
+                                        </Grid>
+                                    </Button>
+
+                                    <TextBlock x:Name="LoggingStatusText" Style="{StaticResource MenuHintText}"
+                                               Text="—" Margin="10,0,10,6" />
 
                                     <Border Height="1" Background="{DynamicResource BorderSoft}" Margin="8,6,8,6" />
 

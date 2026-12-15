@@ -13,8 +13,8 @@
     <Product>NanoExplorer</Product>
     <AssemblyTitle>NanoExplorer 安装程序</AssemblyTitle>
     <Company>NanoExplorer</Company>
-    <Version>0.9.35</Version>
-    <FileVersion>0.9.35.0</FileVersion>
+    <Version>0.9.36</Version>
+    <FileVersion>0.9.36.0</FileVersion>
     <DebugType>none</DebugType>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
   </PropertyGroup>

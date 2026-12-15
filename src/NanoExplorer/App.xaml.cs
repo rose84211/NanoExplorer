@@ -14,6 +14,7 @@ namespace NanoExplorer
         private SingleInstanceBridge _bridge;
         private static bool _diagnosticsFromArgs;
         private static bool _uninstalling;
+        private static bool? _loggingFromSettings;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -25,6 +26,20 @@ namespace NanoExplorer
 
             CommandLineOptions options = CommandLineOptions.Parse(e.Args);
             _diagnosticsFromArgs = options.Diagnostics;
+
+            // 日志默认关闭：只有配置里打开「记录运行日志」，或诊断模式（/diag、
+            // NANOEXPLORER_DIAG=1）才写 app.log / error.log，避免安装目录里日志越积越大。
+            // 配置在这里读一次，主流程直接复用；卸载分支不写日志（安装目录马上要清空）。
+            AppSettings settings = null;
+            if (options.Uninstall)
+            {
+                _loggingFromSettings = false;
+            }
+            else
+            {
+                settings = SettingsStore.Load();
+                _loggingFromSettings = settings.ShouldLog;
+            }
 
             LogInfo(string.Format(
                 "启动 NanoExplorer {0} | 64位进程={1} | 管理员={2} | OS={3} | 参数=[{4}]",
@@ -80,7 +95,6 @@ namespace NanoExplorer
 
             StartupClock.Mark("单实例就绪");
 
-            AppSettings settings = SettingsStore.Load();
             ThemeKind kind = ThemeManager.Parse(settings.Theme);
 
             // 进程取向先定下来，再建窗口：系统文件视图里的 DirectUI 控件
@@ -307,9 +321,15 @@ namespace NanoExplorer
             LogError(e.Exception);
             e.Handled = true;
 
+            string detail = e.Exception == null ? string.Empty : e.Exception.Message;
             MessageBox.Show(
-                "发生了未预期的问题，已记录到日志：\n" + SettingsStore.ConfigDirectory +
-                "\n\n软件会尝试继续运行。\n\n" + (e.Exception == null ? string.Empty : e.Exception.Message),
+                LoggingEnabled
+                    ? "发生了未预期的问题，已记录到日志：\n" + SettingsStore.ConfigDirectory +
+                      "\n\n软件会尝试继续运行。\n\n" + detail
+                    : "发生了未预期的问题：\n" + detail +
+                      "\n\n软件会尝试继续运行。\n\n" +
+                      "可在右上角 ⚙ 菜单里打开「记录运行日志」，\n" +
+                      "之后出问题的详情会写进配置目录的 error.log，方便反馈排查。",
                 "NanoExplorer",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
@@ -330,29 +350,58 @@ namespace NanoExplorer
             }
         }
 
+        /// <summary>
+        /// 是否把运行日志（app.log / error.log）写进配置目录。
+        /// 唯一持久开关是设置里的「记录运行日志」，缺省关闭；
+        /// 诊断模式（/diag 或 NANOEXPLORER_DIAG=1）强制打开，自动化验证不受影响。
+        /// </summary>
+        public static bool LoggingEnabled
+        {
+            get
+            {
+                if (DiagnosticsEnabled) return true;
+                if (_loggingFromSettings == null)
+                {
+                    try { _loggingFromSettings = SettingsStore.Load().ShouldLog; }
+                    catch (Exception) { _loggingFromSettings = false; }
+                }
+                return _loggingFromSettings.Value;
+            }
+        }
+
+        /// <summary>设置菜单里切换「记录运行日志」时同步，立即生效。</summary>
+        public static void SetLoggingEnabled(bool enabled)
+        {
+            _loggingFromSettings = enabled;
+        }
+
         public static void Diag(string message)
         {
             if (DiagnosticsEnabled) LogInfo(message);
         }
 
         /// <summary>
-        /// 始终写入 app.log 的关键事件（导航失败这类"用户会报 bug、但诊断模式抓不到"的情况）。
-        /// 只在异常路径上调用，不会影响日常性能。
+        /// 关键事件（导航失败、启动打点这类"用户会报 bug、但诊断模式抓不到"的情况），
+        /// 和普通日志一样受「记录运行日志」开关控制；关着时不写文件。
         /// </summary>
         public static void Note(string message)
         {
             LogInfo(message);
         }
 
+        private const long AppLogMaxBytes = 1024 * 1024;      // app.log 上限 1 MB
+        private const long ErrorLogMaxBytes = 512 * 1024;     // error.log 上限 512 KB
+
         private static void LogError(Exception ex)
         {
-            if (ex == null || _uninstalling) return;
+            if (ex == null || _uninstalling || !LoggingEnabled) return;
 
             try
             {
                 string path = Path.Combine(SettingsStore.ConfigDirectory, "error.log");
-                File.AppendAllText(path,
-                    "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + ex + Environment.NewLine + Environment.NewLine);
+                AppendCapped(path,
+                    "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + ex + Environment.NewLine + Environment.NewLine,
+                    ErrorLogMaxBytes);
             }
             catch (Exception) { }
         }
@@ -361,13 +410,29 @@ namespace NanoExplorer
         {
             // 卸载已经/正在清空安装目录，别再把 app.log 写回去
             if (_uninstalling) return;
+            if (!LoggingEnabled) return;
             try
             {
                 string path = Path.Combine(SettingsStore.ConfigDirectory, "app.log");
-                File.AppendAllText(path,
-                    "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + message + Environment.NewLine);
+                AppendCapped(path,
+                    "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + message + Environment.NewLine,
+                    AppLogMaxBytes);
             }
             catch (Exception) { }
+        }
+
+        /// <summary>追加一行日志；文件超过上限就清空重来，开着日志也不会无限长大。</summary>
+        private static void AppendCapped(string path, string text, long maxBytes)
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                if (info.Exists && info.Length + System.Text.Encoding.UTF8.GetByteCount(text) > maxBytes)
+                    File.Delete(path);
+            }
+            catch (Exception) { }
+
+            File.AppendAllText(path, text);
         }
     }
 }

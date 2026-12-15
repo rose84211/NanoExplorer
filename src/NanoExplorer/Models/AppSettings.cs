@@ -116,6 +116,20 @@ namespace NanoExplorer.Models
         }
 
         /// <summary>
+        /// 是否把运行日志（app.log / error.log）写进配置目录。可空：老配置里没有这个字段，
+        /// 默认关闭 —— 日常使用不产生日志，免得安装目录里的日志文件越写越大；
+        /// 排查问题时在设置菜单里打开（诊断模式 /diag 或环境变量仍会强制记录）。
+        /// </summary>
+        [DataMember(Name = "loggingEnabled")]
+        public bool? LoggingEnabled { get; set; }
+
+        /// <summary>缺省视为关闭。</summary>
+        public bool ShouldLog
+        {
+            get { return LoggingEnabled == true; }
+        }
+
+        /// <summary>
         /// WPF 渲染模式。"software"（缺省）= 软件渲染，规避部分显卡/驱动上硬件加速
         /// 导致自绘界面（标签栏、导航树、工具栏等）不显示的问题，跨机器开箱即用；
         /// "hardware" = 使用系统默认（硬件加速），性能略好但可能存在兼容问题。

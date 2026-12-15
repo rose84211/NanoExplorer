@@ -4585,6 +4585,20 @@ namespace NanoExplorer
                 : (enable ? "已设置开机自动启动。" : "已取消开机自动启动。"));
         }
 
+        private void ToggleLogging_Click(object sender, RoutedEventArgs e)
+        {
+            SettingsPopup.IsOpen = false;
+
+            _settings.LoggingEnabled = !_settings.ShouldLog;
+            App.SetLoggingEnabled(_settings.ShouldLog);
+            SaveSettings();
+            RefreshSettingsMenu();
+
+            ShowInfoBar(_settings.ShouldLog
+                ? "已开启日志：启动、接管判定等会写入配置目录的 app.log / error.log（单文件超过上限会自动清空重来）。"
+                : "已关闭日志：不再写入 app.log / error.log（已有日志文件保留，不会自动删除）。");
+        }
+
         /// <summary>一键还原：把接管和开机启动都退回到系统默认。</summary>
         private void RestoreDefaults_Click(object sender, RoutedEventArgs e)
         {
@@ -4840,6 +4854,11 @@ namespace NanoExplorer
                 : "关闭窗口即退出，接管随之失效";
 
             AutoStartCheck.Text = ShellIntegration.IsAutoStartEnabled ? "✓" : string.Empty;
+
+            LoggingCheck.Text = _settings.ShouldLog ? "✓" : string.Empty;
+            LoggingStatusText.Text = _settings.ShouldLog
+                ? "写入配置目录的 app.log / error.log（单文件 1MB / 512KB 封顶）"
+                : "已关闭（默认）：不写日志文件，排查问题时再打开";
 
             NavPaneCheck.Text = _navPaneVisible ? "✓" : string.Empty;
             RefreshFolderOptionChecks();

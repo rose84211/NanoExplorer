@@ -23,7 +23,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "src", "NanoExplorer", "bin", "Release", "net48")
 DIST = os.path.join(ROOT, "dist")
-VERSION = "0.9.35"
+VERSION = "0.9.36"
 
 # 上传目标（GitHub）。凭据不入库：见 gh_token()。
 OWNER = "rose84211"
@@ -238,6 +238,8 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
   安装目录\error.log     异常堆栈
   （0.9.33 起配置和日志都在安装目录里；旧版本在 %APPDATA%\NanoExplorer，
     升级时旧配置会自动复制过来。程序的设置菜单 →「打开配置目录」可直接打开它）
+  注意：0.9.36 起日志默认关闭，要先在右上角设置菜单（齿轮按钮）的「诊断 → 记录运行日志」里打开才会写；
+    排查问题前先打开它再复现，或者直接用 /diag 启动（诊断模式会强制记录，见第二十九节）。
   重点两行：
       启动 NanoExplorer x.y.z | 64 位进程=… | 管理员=…
       接管健康检查: Active healthy=True
@@ -527,6 +529,18 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
   · 说明：安装器仍是未签名的单文件 exe，首次运行仍可能被 SmartScreen 或国产杀软提示；
     遇到误报可在 360 误报反馈页（https://open.soft.360.cn/report.php）提交样本，
     彻底减少误报需要给主程序和安装器做代码签名。
+
+二十九、运行日志改为可选、默认关闭（0.9.36）
+  · 0.9.36 起不再默认往安装目录写 app.log / error.log：之前每次启动、接管判定、健康检查
+    都会记一行，长时间用下来日志会越积越大，而且绝大多数用户根本用不上它。
+  · 需要排查问题时：右上角设置菜单（齿轮按钮）最下面「诊断 → 记录运行日志」点一下即开启，再点一下关闭，
+    立即生效并保存在 settings.json（loggingEnabled，缺省关闭）。开启后文件仍保存在安装目录。
+  · 开着日志也有上限：app.log 超过 1 MB、error.log 超过 512 KB 会自动清空重写，不会无限增长。
+    关闭只是不再写，已有的 app.log / error.log 会保留，不会自动删除。
+  · 诊断模式不受开关影响：命令行 /diag 或环境变量 NANOEXPLORER_DIAG=1 时照旧写日志
+    （自动化验证与诊断自检依赖它）。
+  · 未预期异常的弹窗：开着日志时照旧提示"已记录到日志：<安装目录>"；关着时只显示异常信息，
+    并提示可在设置菜单（齿轮按钮）里打开「记录运行日志」后再反馈问题。
 """.replace("%VER%", VERSION)
 
 
