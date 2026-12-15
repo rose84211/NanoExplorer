@@ -15,8 +15,8 @@
     <Product>NanoExplorer</Product>
     <AssemblyTitle>NanoExplorer 多标签文件管理器</AssemblyTitle>
     <Company>NanoExplorer</Company>
-    <Version>0.9.33</Version>
-    <FileVersion>0.9.33.0</FileVersion>
+    <Version>0.9.34</Version>
+    <FileVersion>0.9.34.0</FileVersion>
     <NeutralLanguage>zh-CN</NeutralLanguage>
     <DebugType>none</DebugType>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>

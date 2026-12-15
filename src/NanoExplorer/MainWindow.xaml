@@ -63,7 +63,8 @@
                                             MouseLeftButtonDown="TabBorder_MouseLeftButtonDown"
                                             MouseMove="TabBorder_MouseMove"
                                             MouseLeftButtonUp="TabBorder_MouseLeftButtonUp"
-                                            LostMouseCapture="TabBorder_LostMouseCapture">
+                                            LostMouseCapture="TabBorder_LostMouseCapture"
+                                            MouseDown="TabBorder_MouseDown">
                                         <Border.ContextMenu>
                                             <ContextMenu Style="{StaticResource MenuContext}"
                                                          DataContext="{Binding PlacementTarget.DataContext,

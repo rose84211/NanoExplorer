@@ -969,6 +969,56 @@ namespace NanoExplorer
             }
         }
 
+        /// <summary>
+        /// 关掉全部标签，但不触发关窗（收进托盘时用）。
+        /// 每个标签仍按 CloseTab 的方式解绑事件、移除宿主并 Dispose，原生视图和 COM 引用
+        /// 一起释放，后台只剩接管钩子与托盘图标。
+        /// </summary>
+        private void CloseAllTabs()
+        {
+            if (_tabs.Count == 0) return;
+
+            int closed = _tabs.Count;
+            _dragTab = null;
+            _dragActive = false;
+
+            foreach (TabModel tab in _tabs.ToList())
+            {
+                tab.PropertyChanged -= Tab_PropertyChanged;
+                tab.NavigationFailed -= Tab_NavigationFailed;
+                tab.Host.StatusTextChanged -= Host_StatusTextChanged;
+
+                ViewHostGrid.Children.Remove(tab.Host);
+                try { tab.Host.Dispose(); }
+                catch (Exception) { }
+                _tabs.Remove(tab);
+            }
+
+            _activeTab = null;
+            _selectionSignature = string.Empty;
+            _lastSelectionCount = 0;
+            _lastItemCount = -1;
+
+            UpdateContentVisibility();
+            UpdateCommandStates();
+            SyncAddressBar();
+            App.Diag("已关闭全部标签: " + closed + " 个");
+        }
+
+        /// <summary>
+        /// 收进托盘时标签已经全部关掉：再次显示窗口（托盘双击 / 外部请求）时补回一个标签，
+        /// 回到关窗前所在的目录（SaveSettings 已经记下 LastPath）。
+        /// </summary>
+        private void EnsureAtLeastOneTab()
+        {
+            if (_tabs.Count > 0) return;
+
+            string path = _settings.LastPath;
+            if (string.IsNullOrWhiteSpace(path)) path = ThisPcPath;
+            CreateTab(path);
+            App.Diag("无标签可显示，已自动新建标签: " + path);
+        }
+
         private void SwitchTab(int offset)
         {
             if (_tabs.Count < 2 || _activeTab == null) return;
@@ -2467,6 +2517,20 @@ namespace NanoExplorer
             var tab = element == null ? null : element.DataContext as TabModel;
             CloseTab(tab);
             e.Handled = true;
+        }
+
+        /// <summary>鼠标中键点在标签上直接关闭（与浏览器一致）。</summary>
+        private void TabBorder_MouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ChangedButton != MouseButton.Middle) return;
+
+            var element = sender as FrameworkElement;
+            var tab = element == null ? null : element.DataContext as TabModel;
+            if (tab == null) return;
+
+            e.Handled = true;
+            App.Diag("中键关闭标签: " + tab.Title);
+            CloseTab(tab);
         }
 
         private void NewTab_Click(object sender, RoutedEventArgs e)
@@ -4040,12 +4104,14 @@ namespace NanoExplorer
         {
             if (string.IsNullOrEmpty(payload) || payload == SingleInstanceBridge.ActivateCommand)
             {
+                EnsureAtLeastOneTab();
                 ActivateWindow();
                 return;
             }
 
             if (!payload.StartsWith(SingleInstanceBridge.OpenCommand, StringComparison.Ordinal))
             {
+                EnsureAtLeastOneTab();
                 ActivateWindow();
                 return;
             }
@@ -4053,10 +4119,18 @@ namespace NanoExplorer
             string path = payload.Substring(SingleInstanceBridge.OpenCommand.Length).Trim();
             ActivateWindow();
 
-            if (string.IsNullOrEmpty(path)) return;
+            if (string.IsNullOrEmpty(path))
+            {
+                EnsureAtLeastOneTab();
+                return;
+            }
 
             path = CommandLineOptions.Normalize(path);
-            if (string.IsNullOrEmpty(path)) return;
+            if (string.IsNullOrEmpty(path))
+            {
+                EnsureAtLeastOneTab();
+                return;
+            }
 
             // 目标就是当前标签所在目录，不重复开标签
             if (_activeTab != null &&
@@ -4869,6 +4943,10 @@ namespace NanoExplorer
             // 关之前把最大化状态还原，不然下次 Show 出来是个空壳
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
 
+            // 收进托盘就把所有标签都关掉，别让每个标签的原生视图 / COM 引用在后台一直挂着。
+            // 再次从托盘打开时由 EnsureAtLeastOneTab 补回一个标签，回到原目录。
+            CloseAllTabs();
+
             Hide();
             _tray.ShowBackgroundHint();
             App.Note("窗口已收进托盘，接管钩子继续在后台运行");
@@ -4878,6 +4956,7 @@ namespace NanoExplorer
         {
             Dispatcher.BeginInvoke(new Action(() =>
             {
+                EnsureAtLeastOneTab();
                 ActivateWindow();
                 RefreshSettingsMenu();
             }));

@@ -23,7 +23,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "src", "NanoExplorer", "bin", "Release", "net48")
 DIST = os.path.join(ROOT, "dist")
-VERSION = "0.9.33"
+VERSION = "0.9.34"
 
 # 上传目标（GitHub）。凭据不入库：见 gh_token()。
 OWNER = "rose84211"
@@ -502,6 +502,14 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
   · 卸载：在「设置 → 应用 → NanoExplorer → 卸载」，或运行安装目录里的 Uninstall.exe，
     会问是保留配置还是连配置一起删；卸载会还原系统默认打开方式、删除快捷方式、
     开机启动项、卸载登记和程序文件。设置菜单里的「打开配置目录」现在打开的就是安装目录。
+
+二十七、收进托盘时关闭所有标签 + 鼠标中键关闭标签（0.9.34）
+  · 关闭窗口收进托盘时，所有标签一并关闭：每个标签对应的系统文件视图、COM 引用
+    和内存全部释放，后台只留系统接管钩子和托盘图标。
+    再次从托盘打开窗口（或外部请求唤醒本程序）时自动新开一个标签，并回到收进托盘前
+    所在的目录；打开新目录（如微信"打开所在文件夹"）时就直接开那个目录。
+  · 标签支持鼠标中键（滚轮键）单击直接关闭，和浏览器一致。左键点 ×、Ctrl+W、
+    标签右键"关闭"照旧可用；中键只对标签本身生效，点标签栏空白处不会关东西。
 """.replace("%VER%", VERSION)
 
 
@@ -710,7 +718,7 @@ def make_release(tag):
             "name": "NanoExplorer " + VERSION,
             "body": "本版变更见 README 的「更新记录」：\n"
                     "https://github.com/%s/%s/blob/main/README.md\n\n"
-                    "下载 NanoExplorer-0.9.33-Setup.exe 后双击安装最省事（默认装到 %%LOCALAPPDATA%%\\Programs\\NanoExplorer，"
+                    "下载 NanoExplorer-0.9.34-Setup.exe 后双击安装最省事（默认装到 %%LOCALAPPDATA%%\\Programs\\NanoExplorer，"
                     "不需要管理员权限，配置与日志保存在安装目录里）；也可以下载 zip / 7z 解压后双击 NanoExplorer.exe 直接运行。"
                     % (OWNER, REPO),
             "draft": False,
