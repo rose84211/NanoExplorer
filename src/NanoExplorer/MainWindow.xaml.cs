@@ -1809,6 +1809,19 @@ namespace NanoExplorer
             }
         }
 
+        /// <summary>“此电脑”磁贴右键「在新标签页中打开」。</summary>
+        private void ThisPcPanel_OpenInNewTabRequested(object sender, string path)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            CreateTab(path);
+        }
+
+        /// <summary>“此电脑”磁贴右键「复制路径」。</summary>
+        private void ThisPcPanel_CopyPathRequested(object sender, string path)
+        {
+            CopyPathToClipboard(path, false);
+        }
+
         /// <summary>重建“此电脑”里的文件夹与驱动器磁贴（可用空间要现读）。</summary>
         private void RefreshThisPcPanel()
         {
@@ -3677,7 +3690,7 @@ namespace NanoExplorer
         /// 把一个目录路径放进剪贴板，并在状态栏说明结果。
         /// 快捷键和标签右键菜单共用这一段，免得两处行为不一致。
         /// </summary>
-        private bool CopyPathToClipboard(string path)
+        private bool CopyPathToClipboard(string path, bool isCurrentFolder = true)
         {
             if (string.IsNullOrEmpty(path)) return false;
 
@@ -3712,7 +3725,7 @@ namespace NanoExplorer
                 return true;
             }
 
-            SetStatusDetail("已复制当前目录路径：" + path);
+            SetStatusDetail((isCurrentFolder ? "已复制当前目录路径：" : "已复制路径：") + path);
             return true;
         }
 

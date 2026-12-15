@@ -620,7 +620,9 @@
                     <!-- “此电脑”用自绘视图：盘符要显示图标、可用/总容量和占用条，
                          系统视图画不出来 -->
                     <views:ThisPcView x:Name="ThisPcPanel" Visibility="Collapsed"
-                                      OpenRequested="ThisPcPanel_OpenRequested" />
+                                      OpenRequested="ThisPcPanel_OpenRequested"
+                                      OpenInNewTabRequested="ThisPcPanel_OpenInNewTabRequested"
+                                      CopyPathRequested="ThisPcPanel_CopyPathRequested" />
 
                     <!-- 控制面板不再由本程序绘制：点侧栏那一项直接交给系统打开 -->
                 </Grid>

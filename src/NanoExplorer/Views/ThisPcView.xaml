@@ -20,6 +20,7 @@
                      Style="{StaticResource ThisPcTileList}"
                      ItemContainerStyle="{StaticResource ThisPcFolderTile}"
                      MouseDoubleClick="List_MouseDoubleClick"
+                     PreviewMouseRightButtonUp="List_PreviewMouseRightButtonUp"
                      KeyDown="List_KeyDown">
                 <ListBox.ItemTemplate>
                     <DataTemplate>
@@ -52,6 +53,7 @@
                      Style="{StaticResource ThisPcTileList}"
                      ItemContainerStyle="{StaticResource ThisPcDriveTile}"
                      MouseDoubleClick="List_MouseDoubleClick"
+                     PreviewMouseRightButtonUp="List_PreviewMouseRightButtonUp"
                      KeyDown="List_KeyDown">
                 <ListBox.ItemTemplate>
                     <DataTemplate>

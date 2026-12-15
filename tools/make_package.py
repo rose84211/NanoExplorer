@@ -23,7 +23,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "src", "NanoExplorer", "bin", "Release", "net48")
 DIST = os.path.join(ROOT, "dist")
-VERSION = "0.9.30"
+VERSION = "0.9.31"
 
 # 上传目标（GitHub）。凭据不入库：见 gh_token()。
 OWNER = "rose84211"
@@ -442,7 +442,15 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
     所以不要指望在别的程序的"打开/保存"对话框里按 Ctrl+G —— 那种场景用
     上面第二十一条（对话框自动跟随）或第二十条（Ctrl+Shift+C 复制路径）。
 
-二十三、SmartScreen 提示
+二十三、此电脑里的文件夹和磁盘也能右键了（0.9.31）
+  · 在"此电脑"页面，对文件夹磁贴或磁盘磁贴点右键，弹出和 Windows 资源管理器
+    同一份原生菜单：打开、固定到快速访问、在新窗口中打开、属性、格式化（磁盘）、
+    弹出（U 盘）等系统外壳项都在；最下面还多了本程序的两项："在新标签页中打开"、
+    "复制路径"。
+  · 键盘同样可用：选中磁贴后按菜单键或 Shift+F10。
+  · 只对磁贴生效，点空白处不会弹菜单。
+
+二十四、SmartScreen 提示
   程序未做代码签名，首次运行可能提示"Windows 已保护你的电脑"：
   点"更多信息" → "仍要运行"。
 """.replace("%VER%", VERSION)

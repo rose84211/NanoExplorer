@@ -1,8 +1,13 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using NanoExplorer.Interop;
 using NanoExplorer.Models;
 
 namespace NanoExplorer.Views
@@ -12,6 +17,7 @@ namespace NanoExplorer.Views
     ///
     /// 为什么不用系统视图：系统的“此电脑”是一张普通列表，没法在盘符下面画
     /// “可用 / 共 / 占用条”。这里按资源管理器的分组和磁贴样式自己画一份。
+    /// 右键菜单没有外壳站点可用，走 ShellContextMenu（IContextMenu）自己拉原生菜单。
     /// </summary>
     public partial class ThisPcView : UserControl
     {
@@ -22,6 +28,12 @@ namespace NanoExplorer.Views
 
         /// <summary>双击（或回车）某个位置，请求打开它。</summary>
         public event EventHandler<string> OpenRequested;
+
+        /// <summary>右键菜单「在新标签页中打开」。</summary>
+        public event EventHandler<string> OpenInNewTabRequested;
+
+        /// <summary>右键菜单「复制路径」。</summary>
+        public event EventHandler<string> CopyPathRequested;
 
         public void Load(IList<ThisPcFolder> folders, IList<DriveTile> drives, bool drivesPending = false)
         {
@@ -71,32 +83,150 @@ namespace NanoExplorer.Views
 
         private void List_KeyDown(object sender, KeyEventArgs e)
         {
+            var list = sender as ListBox;
+            if (list == null) return;
+
+            // 菜单键 / Shift+F10：对当前选中项弹右键菜单（和资源管理器一致）
+            if (e.Key == Key.Apps || (e.Key == Key.F10 && (Keyboard.Modifiers & ModifierKeys.Shift) != 0))
+            {
+                object data = list.SelectedItem;
+                if (data != null && !string.IsNullOrEmpty(PathOf(data)))
+                {
+                    Point? point = null;
+                    var container = list.ItemContainerGenerator.ContainerFromItem(data) as FrameworkElement;
+                    if (container != null && container.IsVisible)
+                    {
+                        point = container.PointToScreen(new Point(0, container.ActualHeight));
+                    }
+
+                    e.Handled = true;
+                    Dispatcher.BeginInvoke(
+                        new Action(() => ShowItemMenu(data, point)),
+                        DispatcherPriority.Input);
+                }
+                return;
+            }
+
             if (e.Key != Key.Enter) return;
 
-            OpenSelected(sender as ListBox);
+            OpenSelected(list);
             e.Handled = true;
+        }
+
+        /// <summary>
+        /// 右键磁贴：先选中它（和资源管理器一致），再延后一拍弹菜单。
+        /// 不直接在这条鼠标事件里弹，是因为 TrackPopupMenuEx 自带模态循环，
+        /// 菜单项里再开属性框/新窗口时容易和 WPF 的输入派发重入。
+        /// </summary>
+        private void List_PreviewMouseRightButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            var list = sender as ListBox;
+            if (list == null) return;
+
+            var container = ItemsControl.ContainerFromElement(list, e.OriginalSource as DependencyObject) as ListBoxItem;
+            if (container == null) return;      // 点在空白处，不拦
+
+            object data = container.DataContext;
+            if (string.IsNullOrEmpty(PathOf(data))) return;
+
+            if (!ReferenceEquals(list.SelectedItem, data)) list.SelectedItem = data;
+            container.Focus();
+
+            e.Handled = true;
+            Dispatcher.BeginInvoke(
+                new Action(() => ShowItemMenu(data, null)),
+                DispatcherPriority.Input);
+        }
+
+        /// <summary>
+        /// 弹某个磁贴的右键菜单：外壳项（打开 / 属性 / 格式化…）由原生菜单直接执行，
+        /// 本程序追加的项通过事件交回主窗口处理。
+        /// </summary>
+        private void ShowItemMenu(object data, Point? screenPoint)
+        {
+            string path = PathOf(data);
+            if (string.IsNullOrEmpty(path)) return;
+
+            IntPtr owner = OwnerHandle();
+            int custom = 0;
+            bool shown = screenPoint.HasValue
+                ? ShellContextMenu.TryShow(owner, path,
+                    (int)Math.Round(screenPoint.Value.X), (int)Math.Round(screenPoint.Value.Y), out custom)
+                : ShellContextMenu.TryShowAtCursor(owner, path, out custom);
+
+            if (!shown)
+            {
+                // 原生菜单建不起来时至少还能打开、新标签页打开、复制路径
+                ShowFallbackMenu(path);
+                return;
+            }
+
+            if (custom == ShellContextMenu.CommandOpenInNewTab) Raise(OpenInNewTabRequested, path);
+            else if (custom == ShellContextMenu.CommandCopyPath) Raise(CopyPathRequested, path);
+        }
+
+        private void ShowFallbackMenu(string path)
+        {
+            var menu = new ContextMenu
+            {
+                Style = TryFindResource("MenuContext") as Style
+            };
+
+            var open = CreateMenuItem("打开");
+            open.Click += (s, e) => Raise(OpenRequested, path);
+            menu.Items.Add(open);
+
+            var newTab = CreateMenuItem("在新标签页中打开");
+            newTab.Click += (s, e) => Raise(OpenInNewTabRequested, path);
+            menu.Items.Add(newTab);
+
+            menu.Items.Add(new Separator { Style = TryFindResource("MenuSeparator") as Style });
+
+            var copy = CreateMenuItem("复制路径");
+            copy.Click += (s, e) => Raise(CopyPathRequested, path);
+            menu.Items.Add(copy);
+
+            menu.PlacementTarget = this;
+            menu.Placement = PlacementMode.MousePoint;
+            menu.IsOpen = true;
+        }
+
+        private MenuItem CreateMenuItem(string header)
+        {
+            return new MenuItem
+            {
+                Header = header,
+                Style = TryFindResource("MenuContextItem") as Style
+            };
+        }
+
+        private IntPtr OwnerHandle()
+        {
+            Window window = Window.GetWindow(this);
+            if (window == null) return IntPtr.Zero;
+            return new WindowInteropHelper(window).Handle;
+        }
+
+        private static string PathOf(object item)
+        {
+            var folder = item as ThisPcFolder;
+            if (folder != null) return folder.Path;
+
+            var drive = item as DriveTile;
+            return drive != null ? drive.Path : null;
         }
 
         private void OpenSelected(ListBox list)
         {
             if (list == null) return;
 
-            var folder = list.SelectedItem as ThisPcFolder;
-            if (folder != null)
-            {
-                Raise(folder.Path);
-                return;
-            }
-
-            var drive = list.SelectedItem as DriveTile;
-            if (drive != null) Raise(drive.Path);
+            string path = PathOf(list.SelectedItem);
+            if (!string.IsNullOrEmpty(path)) Raise(OpenRequested, path);
         }
 
-        private void Raise(string path)
+        private void Raise(EventHandler<string> handler, string path)
         {
             if (string.IsNullOrEmpty(path)) return;
-
-            var handler = OpenRequested;
             if (handler != null) handler(this, path);
         }
     }
