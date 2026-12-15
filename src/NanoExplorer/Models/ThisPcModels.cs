@@ -61,6 +61,47 @@ namespace NanoExplorer.Models
                 Icon = Services.ShellIconProvider.GetPathIcon(root, 32)
             };
 
+            tile.ApplyCapacity(drive);
+            return tile;
+        }
+
+        /// <summary>
+        /// 由外壳枚举结果生成磁贴：
+        ///  - 盘符：名称/图标来自外壳（和资源管理器一致），容量再问 DriveInfo 读；
+        ///  - 便携设备（手机/相机，MTP）：没有盘符也没有容量，只显示图标和名称。
+        /// </summary>
+        public static DriveTile FromShellEntry(Interop.ShellEntry entry)
+        {
+            var tile = new DriveTile
+            {
+                Name = entry.Name,
+                Path = entry.Path,
+                Icon = entry.IconTile
+            };
+
+            if (entry.IsFileSystem)
+            {
+                try
+                {
+                    tile.ApplyCapacity(new DriveInfo(entry.Path));
+                }
+                catch (Exception)
+                {
+                    tile.UsageText = "未就绪";
+                }
+            }
+            else
+            {
+                // 便携设备没有"可用/共多少 GB"这一说：不画占用条，写一行说明
+                tile.HasUsage = false;
+                tile.UsageText = "便携设备";
+            }
+
+            return tile;
+        }
+
+        private void ApplyCapacity(DriveInfo drive)
+        {
             try
             {
                 if (drive.IsReady)
@@ -68,27 +109,25 @@ namespace NanoExplorer.Models
                     long total = drive.TotalSize;
                     long free = drive.TotalFreeSpace;
 
-                    tile.TotalBytes = total;
-                    tile.FreeBytes = free;
-                    tile.HasUsage = total > 0;
-                    tile.UsagePercent = total > 0
+                    TotalBytes = total;
+                    FreeBytes = free;
+                    HasUsage = total > 0;
+                    UsagePercent = total > 0
                         ? Math.Max(0, Math.Min(100, (total - free) * 100.0 / total))
                         : 0;
-                    tile.IsCritical = tile.UsagePercent >= 90;
+                    IsCritical = UsagePercent >= 90;
 
-                    tile.UsageText = Capacity.Format(free) + " 可用，共 " + Capacity.Format(total);
+                    UsageText = Capacity.Format(free) + " 可用，共 " + Capacity.Format(total);
                 }
                 else
                 {
-                    tile.UsageText = "未就绪";
+                    UsageText = "未就绪";
                 }
             }
             catch (Exception)
             {
-                tile.UsageText = "未就绪";
+                UsageText = "未就绪";
             }
-
-            return tile;
         }
     }
 

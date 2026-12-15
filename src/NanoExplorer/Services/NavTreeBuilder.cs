@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Media;
+using NanoExplorer.Interop;
 using NanoExplorer.Models;
 
 namespace NanoExplorer.Services
@@ -247,6 +248,86 @@ namespace NanoExplorer.Services
         }
 
         /// <summary>
+        /// 重新读盘符 / 设备并原地换掉“此电脑”下的驱动器节点（插拔 U 盘、手机、映射网络盘后用）。
+        ///
+        /// 和 <see cref="NavNode.Invalidate"/> 全量重建不同：先比对，盘符没变就什么都不做
+        /// （设备变化消息常连发几条，全量重建会把用户展开的目录收起来、还会闪一下）；
+        /// 真变了也只换驱动器那几项，上面 7 个用户文件夹保持不动。
+        /// </summary>
+        public static void RefreshDriveNodesAsync(NavNode parent)
+        {
+            if (parent == null) return;
+
+            var thread = new Thread(() =>
+            {
+                List<NavNode> drives = null;
+                try
+                {
+                    drives = BuildDriveNodes();
+                }
+                catch (Exception)
+                {
+                    return;
+                }
+
+                if (drives == null || drives.Count == 0) return;
+
+                Application app = Application.Current;
+                if (app == null) return;
+
+                app.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!parent.IsLoaded) return;   // 整棵树已经重建过，不往旧节点里塞
+                    ApplyDriveNodes(parent, drives);
+                }));
+            })
+            {
+                IsBackground = true,
+                Name = "NanoExplorer.RefreshDrives"
+            };
+
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+        }
+
+        private static void ApplyDriveNodes(NavNode parent, List<NavNode> drives)
+        {
+            var existing = new List<NavNode>();
+            foreach (NavNode child in parent.Children)
+            {
+                if (child != null && child.Kind == NavNodeKind.Drive) existing.Add(child);
+            }
+
+            bool same = existing.Count == drives.Count;
+            if (same)
+            {
+                for (int i = 0; i < drives.Count; i++)
+                {
+                    if (!string.Equals(existing[i].Path, drives[i].Path, StringComparison.OrdinalIgnoreCase) ||
+                        !string.Equals(existing[i].Name, drives[i].Name, StringComparison.Ordinal))
+                    {
+                        same = false;
+                        break;
+                    }
+                }
+            }
+
+            if (same) return;
+
+            foreach (NavNode old in existing)
+            {
+                parent.Children.Remove(old);
+            }
+
+            foreach (NavNode drive in drives)
+            {
+                if (drive != null) parent.Children.Add(drive);
+            }
+
+            App.Diag("导航树驱动器更新: " + drives.Count + " 个");
+        }
+
+        /// <summary>
         /// 根节点（此电脑 / 网络 / 控制面板）的图标在后台线程取。
         ///
         /// 这三个都是虚拟位置，走 SHCreateItemFromParsingName；其中"网络"会真的去
@@ -314,6 +395,32 @@ namespace NanoExplorer.Services
         {
             var list = new List<NavNode>();
 
+            // 走外壳枚举“此电脑”：盘符和便携设备（MTP 手机 / 相机）都在这儿，
+            // 插上设备后外壳一登记就能列出来（DriveInfo 根本看不见手机）。
+            try
+            {
+                foreach (ShellEntry entry in ShellThisPc.EnumerateThisPc())
+                {
+                    if (entry == null) continue;
+                    if (!entry.IsDrive && !entry.IsDevice) continue;   // 文件夹由上面固定的用户文件夹负责
+                    if (string.IsNullOrEmpty(entry.Path)) continue;
+
+                    var node = new NavNode(NavNodeKind.Drive, entry.Name, entry.Path)
+                    {
+                        Icon = entry.Icon16,
+                        ShowExpander = true
+                    };
+                    node.Loader = entry.IsFileSystem
+                        ? (Func<NavNode, IEnumerable<NavNode>>)BuildFolderChildren
+                        : BuildShellChildren;
+                    list.Add(node);
+                }
+            }
+            catch (Exception) { }
+
+            if (list.Count > 0) return list;
+
+            // 外壳枚举没给结果时退回 DriveInfo：至少保证盘符还在
             try
             {
                 foreach (DriveInfo drive in DriveInfo.GetDrives())
@@ -349,6 +456,34 @@ namespace NanoExplorer.Services
                 }
             }
             catch (Exception) { }
+
+            return list;
+        }
+
+        /// <summary>
+        /// 便携设备（手机 / 相机）或其它非文件系统位置下的子目录：
+        /// 没有真实路径可读盘，只能同样从外壳命名空间里枚举。
+        /// 子目录继续用本方法做 Loader，展开时逐层再枚举。
+        /// </summary>
+        public static List<NavNode> BuildShellChildren(NavNode parent)
+        {
+            var list = new List<NavNode>();
+            if (parent == null || string.IsNullOrEmpty(parent.Path)) return list;
+
+            foreach (ShellEntry entry in ShellThisPc.EnumerateChildren(parent.Path, 16, true))
+            {
+                if (entry == null || string.IsNullOrEmpty(entry.Path)) continue;
+
+                var node = new NavNode(NavNodeKind.Folder, entry.Name, entry.Path)
+                {
+                    Icon = entry.Icon16,
+                    // 便携设备的目录里还能不能再展开事先不知道，先给加号；
+                    // 真展开发现是空的，NavNode 会把加号收起来。
+                    ShowExpander = true
+                };
+                node.Loader = entry.IsFileSystem ? BuildFolderChildren : BuildShellChildren;
+                list.Add(node);
+            }
 
             return list;
         }

@@ -1383,13 +1383,23 @@ namespace NanoExplorer
             if (quick.IsExpanded) quick.Load();
         }
 
-        /// <summary>重新读盘符（插拔 U 盘、映射网络盘之后调用）。</summary>
+        /// <summary>
+        /// 重新读盘符（插拔 U 盘 / 手机、映射网络盘之后调用）。
+        /// 后台枚举完再原地比对替换：盘符没变就不动树（设备消息常连发几条，
+        /// 全量重建会把已展开的目录收起来、还闪一下），变了也只换驱动器那几项。
+        /// </summary>
         private void RefreshNavDrives()
         {
             if (_navRootThisPc == null) return;
 
-            _navRootThisPc.Invalidate();
-            if (_navRootThisPc.IsExpanded) _navRootThisPc.Load();
+            if (!_navRootThisPc.IsExpanded)
+            {
+                _navRootThisPc.Invalidate();
+                _navRootThisPc.Load();
+                return;
+            }
+
+            NavTreeBuilder.RefreshDriveNodesAsync(_navRootThisPc);
         }
 
         private void ToggleNavPane_Click(object sender, RoutedEventArgs e)
@@ -1823,7 +1833,10 @@ namespace NanoExplorer
         }
 
         /// <summary>重建“此电脑”里的文件夹与驱动器磁贴（可用空间要现读）。</summary>
-        private void RefreshThisPcPanel()
+        /// <param name="keepCurrent">
+        /// true = 后台读完再换（设备插拔时用）：先保留当前这屏，避免整页先清空再跳回来。
+        /// </param>
+        private void RefreshThisPcPanel(bool keepCurrent = false)
         {
             if (ThisPcPanel == null) return;
 
@@ -1839,37 +1852,76 @@ namespace NanoExplorer
 
             // 驱动器放到后台线程读（容量、卷标、网络盘都会碰 I/O），
             // 先给一版"只有文件夹"的界面，读完再补 —— 别让首屏等在这儿。
-            ThisPcPanel.Load(folders, new List<DriveTile>(), true);
-            ApplyThisPcStatus();
+            if (!keepCurrent)
+            {
+                ThisPcPanel.Load(folders, new List<DriveTile>(), true);
+                ApplyThisPcStatus();
+            }
 
-            ReadDriveTilesAsync(folders, ++_thisPcDriveGeneration);
+            ReadDriveTilesAsync(folders, ++_thisPcDriveGeneration, keepCurrent);
         }
 
         /// <summary>“此电脑”视图的驱动器是后台读的，过期结果不能回填（连续切目录会连发几次）。</summary>
         private int _thisPcDriveGeneration;
 
-        private void ReadDriveTilesAsync(IList<ThisPcFolder> folders, int generation)
+        /// <summary>上次摆上界面的驱动器/设备指纹：设备事件刷新时若没变就不重排磁贴。</summary>
+        private string _lastDriveTileSignature = string.Empty;
+
+        private static string DriveTileSignature(IList<DriveTile> tiles)
+        {
+            if (tiles == null || tiles.Count == 0) return string.Empty;
+
+            var sb = new System.Text.StringBuilder();
+            foreach (DriveTile tile in tiles)
+            {
+                if (tile == null) continue;
+                sb.Append(tile.Path).Append('|').Append(tile.Name).Append('|').Append(tile.UsageText).Append('\n');
+            }
+            return sb.ToString();
+        }
+
+        private void ReadDriveTilesAsync(IList<ThisPcFolder> folders, int generation, bool skipIfUnchanged)
         {
             var thread = new Thread(() =>
             {
                 var drives = new List<DriveTile>();
 
+                // 走外壳枚举“此电脑”：除了盘符，还能列出手机/相机这类便携设备
+                // （它们没有盘符，DriveInfo 看不见）。外壳顺带把名称和图标也给了。
                 try
                 {
-                    foreach (DriveInfo drive in DriveInfo.GetDrives())
+                    foreach (ShellEntry entry in ShellThisPc.EnumerateThisPc())
                     {
-                        try
-                        {
-                            if (drive.DriveType != DriveType.Fixed &&
-                                drive.DriveType != DriveType.Removable &&
-                                drive.DriveType != DriveType.Network) continue;
+                        if (entry == null) continue;
+                        if (!entry.IsDrive && !entry.IsDevice) continue;   // 文件夹由上面固定 7 项负责
+                        if (string.IsNullOrEmpty(entry.Path)) continue;
 
-                            drives.Add(DriveTile.FromDrive(drive));
-                        }
+                        try { drives.Add(DriveTile.FromShellEntry(entry)); }
                         catch (Exception) { }
                     }
                 }
                 catch (Exception) { }
+
+                if (drives.Count == 0)
+                {
+                    // 外壳枚举没结果时退回老办法，至少保证盘符还在
+                    try
+                    {
+                        foreach (DriveInfo drive in DriveInfo.GetDrives())
+                        {
+                            try
+                            {
+                                if (drive.DriveType != DriveType.Fixed &&
+                                    drive.DriveType != DriveType.Removable &&
+                                    drive.DriveType != DriveType.Network) continue;
+
+                                drives.Add(DriveTile.FromDrive(drive));
+                            }
+                            catch (Exception) { }
+                        }
+                    }
+                    catch (Exception) { }
+                }
 
                 Application app = Application.Current;
                 if (app == null) return;
@@ -1879,9 +1931,17 @@ namespace NanoExplorer
                     if (generation != _thisPcDriveGeneration) return;   // 已经过期的结果
                     if (ThisPcPanel == null) return;
 
+                    string signature = DriveTileSignature(drives);
+                    if (skipIfUnchanged && signature == _lastDriveTileSignature)
+                    {
+                        // 盘符/设备没有变化：界面保持原样，不重排磁贴（避免闪一下、丢选中）
+                        return;
+                    }
+
+                    _lastDriveTileSignature = signature;
                     ThisPcPanel.Load(folders, drives);
                     ApplyThisPcStatus();
-                    App.Diag("此电脑磁贴: " + drives.Count + " 个驱动器（后台读取完成）");
+                    App.Diag("此电脑磁贴: " + drives.Count + " 个驱动器/设备（后台读取完成）");
                 }));
             })
             {
@@ -3504,8 +3564,78 @@ namespace NanoExplorer
                 }
             }
 
+            else if (msg == (int)NativeMethods.WM_DEVICECHANGE)
+            {
+                // 插拔 U 盘 / 手机 / 读卡器、映射网络盘：系统广播给所有顶层窗口。
+                // 原来完全没接这条消息，所以左侧栏和“此电脑”页一直停在插拔前的样子，
+                // 手机这类便携设备更是从来没被列出来过。
+                int evt = (int)((long)wParam & 0xFFFF);
+                if (evt == NativeMethods.DBT_DEVNODES_CHANGED ||
+                    evt == NativeMethods.DBT_DEVICEARRIVAL ||
+                    evt == NativeMethods.DBT_DEVICEREMOVEPENDING ||
+                    evt == NativeMethods.DBT_DEVICEREMOVECOMPLETE)
+                {
+                    OnDeviceChanged(evt);
+                }
+            }
+
             return IntPtr.Zero;
         }
+
+        #region 设备变化（插拔 U 盘 / 手机等）
+
+        /// <summary>
+        /// 设备变化后什么时候去重读：先等一下让卷挂载好，再补两次 ——
+        /// 便携设备（MTP 手机）从系统报"设备到了"到外壳命名空间里真能列出它，
+        /// 常要过一两秒（首次插上还要装驱动），只刷一次会扑空。
+        /// </summary>
+        private static readonly int[] DeviceRefreshDelays = { 400, 1800, 3600 };
+
+        private DispatcherTimer _deviceRefreshTimer;
+        private int _deviceRefreshStage;
+
+        private void OnDeviceChanged(int evt)
+        {
+            App.Diag("设备变化: 0x" + evt.ToString("X"));
+
+            if (_deviceRefreshTimer == null)
+            {
+                _deviceRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(DeviceRefreshDelays[0]) };
+                _deviceRefreshTimer.Tick += (s, e) =>
+                {
+                    _deviceRefreshTimer.Stop();
+                    RunDeviceRefresh();
+                };
+            }
+
+            // 一轮里连续来好几条消息（一次插拔常连发 DEVNODES_CHANGED + ARRIVAL）：
+            // 每次重新计时，合并成一批刷新。
+            _deviceRefreshStage = 0;
+            _deviceRefreshTimer.Stop();
+            _deviceRefreshTimer.Interval = TimeSpan.FromMilliseconds(DeviceRefreshDelays[0]);
+            _deviceRefreshTimer.Start();
+        }
+
+        private void RunDeviceRefresh()
+        {
+            RefreshNavDrives();
+
+            if (_activeTab != null && _activeTab.IsThisPcView)
+            {
+                // 静默刷新：新结果回来前一屏不动，避免磁贴先清空再跳回来
+                RefreshThisPcPanel(true);
+            }
+
+            _deviceRefreshStage++;
+            if (_deviceRefreshStage < DeviceRefreshDelays.Length)
+            {
+                int delta = DeviceRefreshDelays[_deviceRefreshStage] - DeviceRefreshDelays[_deviceRefreshStage - 1];
+                _deviceRefreshTimer.Interval = TimeSpan.FromMilliseconds(delta);
+                _deviceRefreshTimer.Start();
+            }
+        }
+
+        #endregion
 
         /// <summary>
         /// 无边框窗口最大化时会按"整块显示器"铺开，把任务栏也盖掉 ——

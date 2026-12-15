@@ -122,6 +122,13 @@ namespace NanoExplorer.Interop
         public const uint WM_GETMINMAXINFO = 0x0024;
         public const uint WM_APP = 0x8000;
 
+        // 设备变化（插拔 U 盘 / 手机 / 读卡器 / 映射网络盘）：系统广播给所有顶层窗口
+        public const uint WM_DEVICECHANGE = 0x0219;
+        public const int DBT_DEVNODES_CHANGED = 0x0007;
+        public const int DBT_DEVICEARRIVAL = 0x8000;
+        public const int DBT_DEVICEREMOVEPENDING = 0x8003;
+        public const int DBT_DEVICEREMOVECOMPLETE = 0x8004;
+
         // 列表视图消息（自检时用来取某一项的屏幕矩形，投递真实双击）
         public const uint LVM_FIRST = 0x1000;
         public const uint LVM_GETITEMRECT = LVM_FIRST + 14;
@@ -446,6 +453,21 @@ namespace NanoExplorer.Interop
             string pszPath, IntPtr pbc,
             [MarshalAs(UnmanagedType.LPStruct)] Guid riid,
             [MarshalAs(UnmanagedType.Interface)] out object ppv);
+
+        /// <summary>
+        /// 用「父文件夹 PIDL + 子项 PIDL」创建 IShellItem。
+        /// 枚举外壳命名空间时手上有这两个 PIDL，走这条比再拼解析名去 Parse 更稳
+        /// （手机这类便携设备的解析名很长，拼回去未必能原样解析）。
+        /// </summary>
+        [DllImport("shell32.dll", PreserveSig = true)]
+        public static extern int SHCreateItemWithParent(
+            IntPtr pidlParent, IntPtr psfParent, IntPtr pidl,
+            ref Guid riid, out IntPtr ppvItem);
+
+        /// <summary>由绝对 PIDL 创建 IShellItem（图标等只拿 PIDL 不持有名字时用）。</summary>
+        [DllImport("shell32.dll", PreserveSig = true)]
+        public static extern int SHCreateItemFromIDList(
+            IntPtr pidl, ref Guid riid, out IntPtr ppvItem);
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         public static extern int SHGetNameFromIDList(
