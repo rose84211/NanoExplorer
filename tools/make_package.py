@@ -710,7 +710,7 @@ def make_release(tag):
             "name": "NanoExplorer " + VERSION,
             "body": "本版变更见 README 的「更新记录」：\n"
                     "https://github.com/%s/%s/blob/main/README.md\n\n"
-                    "下载 NanoExplorer-0.9.33-Setup.exe 后双击安装最省事（默认装到 %LOCALAPPDATA%\\Programs\\NanoExplorer，"
+                    "下载 NanoExplorer-0.9.33-Setup.exe 后双击安装最省事（默认装到 %%LOCALAPPDATA%%\\Programs\\NanoExplorer，"
                     "不需要管理员权限，配置与日志保存在安装目录里）；也可以下载 zip / 7z 解压后双击 NanoExplorer.exe 直接运行。"
                     % (OWNER, REPO),
             "draft": False,
