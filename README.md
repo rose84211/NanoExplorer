@@ -38,7 +38,7 @@ Windows 多标签文件管理器。给系统自带资源管理器套一层 Chrom
 | **接管系统文件管理器窗口** | ✅ | 微信「打开所在文件夹」、浏览器「在文件夹中显示」这类外部请求，直接在当前窗口开标签并选中该文件；Win+E（此电脑）、左键打开压缩包同样接管 |
 | **后台常驻** | ✅ | 关窗收进托盘（进程不退），接管钩子继续待命；托盘菜单可退出，`Shift+关闭` 直接退 |
 | 明暗主题 | ✅ | 全局 DynamicResource 换肤，切换即时生效并持久化 |
-| 窗口位置/状态/收藏持久化 | ✅ | `%APPDATA%\NanoExplorer\settings.json` |
+| 窗口位置/状态/收藏持久化 | ✅ | 安装目录\settings.json（0.9.33 起；旧版本在 `%APPDATA%\NanoExplorer`） |
 | 双击标签栏空白最大化/还原 | ✅ | 单击空白可拖动窗口 |
 | **系统接管** | ✅ | 双击文件夹 / 驱动器 / "此电脑" 都会在 NanoExplorer 里打开（`HKCU` 用户级，无需管理员） |
 | **接管可逆** | ✅ | 写前备份原值 → 一键还原 → 卸载回滚；`/safe` 安全模式完全不碰注册表 |
@@ -66,15 +66,21 @@ dotnet build -c Release
 python tools/make_package.py      # 产出 dist/NanoExplorer-<版本>-win64.zip
 ```
 
-包内结构（`dist/NanoExplorer-0.9.18/` 是同一份内容，可直接拷贝文件夹）：
+包内结构（`dist/NanoExplorer-0.9.33/` 是同一份内容，可直接拷贝文件夹）：
 
 | 文件 | 用途 |
 |---|---|
-| `NanoExplorer.exe` | 主程序（双击即可便携运行） |
+| `NanoExplorer-<ver>-Setup.exe` | **安装程序（单文件）**：选目录 → 安装；注册打开方式、开机启动、快捷方式并登记卸载项；配置与日志保存在安装目录 |
+| `NanoExplorer.exe` | 主程序（双击即可便携运行，配置写在 exe 同目录） |
 | `NanoExplorer.exe.config` | 运行时配置 |
-| `install.cmd` | 安装：复制到 `%LOCALAPPDATA%\Programs\NanoExplorer`、注册打开方式、建桌面/开始菜单快捷方式、询问是否开机启动 |
-| `uninstall.cmd` | 卸载：还原系统默认打开方式、移除开机启动项、删快捷方式与程序文件 |
+| `install.cmd` | 脚本安装：复制到 `%LOCALAPPDATA%\Programs\NanoExplorer`、注册打开方式、建桌面/开始菜单快捷方式、询问是否开机启动 |
+| `uninstall.cmd` | 脚本卸载：还原系统默认打开方式、移除开机启动项、删快捷方式、程序文件与安装目录里的配置 |
 | `README.txt` | 给用户看的安装与使用说明 |
+
+安装程序源码在 `tools/setup/NanoExplorerSetup/`（SDK 风格 net48 WinForms 工程，内嵌主程序 exe），
+`make_package.py` 会自动编译并把 `Setup.exe` 放进 `dist/`、压缩包与 GitHub Release。
+静默参数：`Setup.exe /silent [/dir=目录] [/autostart] [/no-launch] [/no-shortcuts]`、
+`Uninstall.exe /uninstall /silent [/keepconfig]`。
 
 要点：
 
@@ -974,7 +980,7 @@ src/NanoExplorer/
 ## 诊断模式
 
 设置环境变量 `NANOEXPLORER_DIAG=1`（或加 `/diag`）启动，程序会在启动后自动走一遍自检，
-把过程写进 `%APPDATA%\NanoExplorer\app.log`，并抓取窗口截图到 `NANOEXPLORER_SHOT` 指定路径。
+把过程写进 `安装目录\app.log`（旧版本在 `%APPDATA%\NanoExplorer`），并抓取窗口截图到 `NANOEXPLORER_SHOT` 指定路径。
 自检覆盖：目录层级（地址栏路径 vs 视图条目数）、地址栏错误输入、非法格式、小写盘符+正斜杠、
 双击条目（`BrowseObject`）、**真实鼠标双击驱动器**（按下/抬起/双击完整消息链，确认不多开标签）、双击空白返回上级、明暗主题、此电脑、双击驱动器、盘符上移、裸盘符 `E:` 规范化、
 接管状态与备份情况、外部路径转发开新标签、设置菜单几何尺寸、首次接管引导、

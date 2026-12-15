@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>NanoExplorerSetup</AssemblyName>
+    <RootNamespace>NanoExplorerSetup</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\..\src\NanoExplorer\Assets\app.ico</ApplicationIcon>
+    <PlatformTarget>x64</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <Product>NanoExplorer</Product>
+    <AssemblyTitle>NanoExplorer 安装程序</AssemblyTitle>
+    <Company>NanoExplorer</Company>
+    <Version>0.9.33</Version>
+    <FileVersion>0.9.33.0</FileVersion>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+
+  <!-- 内嵌主程序：安装包是单个 exe，不依赖旁边的文件 -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\src\NanoExplorer\bin\Release\net48\NanoExplorer.exe"
+                      LogicalName="NanoExplorer.exe" />
+    <EmbeddedResource Include="..\..\..\src\NanoExplorer\bin\Release\net48\NanoExplorer.exe.config"
+                      LogicalName="NanoExplorer.exe.config" />
+  </ItemGroup>
+
+</Project>

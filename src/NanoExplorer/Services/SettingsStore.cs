@@ -1,29 +1,142 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.Serialization.Json;
 using NanoExplorer.Models;
 
 namespace NanoExplorer.Services
 {
-    /// <summary>设置与收藏的读写。位置：%APPDATA%\NanoExplorer\settings.json</summary>
+    /// <summary>
+    /// 设置与收藏的读写。位置：程序所在目录（安装目录 / 便携目录）下的 settings.json，
+    /// 配置、日志都跟着程序目录走，整个目录拷走或卸载时一并处理。
+    /// 程序目录写不进去（例如手动解压进了 Program Files）才退回 %APPDATA%\NanoExplorer。
+    /// </summary>
     public static class SettingsStore
     {
+        private static readonly object ResolveLock = new object();
+        private static string _configDirectory;
+
         public static string ConfigDirectory
         {
             get
             {
-                string dir = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "NanoExplorer");
-                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-                return dir;
+                string dir = _configDirectory;
+                if (dir != null && Directory.Exists(dir)) return dir;
+
+                lock (ResolveLock)
+                {
+                    if (_configDirectory == null) _configDirectory = ResolveConfigDirectory();
+                    dir = _configDirectory;
+                    try
+                    {
+                        if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                    }
+                    catch (Exception) { }
+                    return dir;
+                }
             }
         }
 
         public static string SettingsPath
         {
             get { return Path.Combine(ConfigDirectory, "settings.json"); }
+        }
+
+        /// <summary>
+        /// 配置目录优先用程序所在目录（安装目录）。首次从旧版本（配置在 %APPDATA%）升上来时，
+        /// 把旧的 settings.json / shell-backup.json 复制一份过来，旧文件保留当备份，不删。
+        /// 复制失败或程序目录不可写时继续用 %APPDATA%\NanoExplorer，避免看起来像丢配置。
+        /// </summary>
+        private static string ResolveConfigDirectory()
+        {
+            string legacy = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "NanoExplorer");
+
+            string appDir = GetApplicationDirectory();
+            if (string.IsNullOrEmpty(appDir) || SameDirectory(appDir, legacy)) return legacy;
+
+            if (!IsWritableDirectory(appDir)) return legacy;
+            if (!TryMigrateLegacyConfig(appDir, legacy)) return legacy;
+            return appDir;
+        }
+
+        private static string GetApplicationDirectory()
+        {
+            try
+            {
+                string dir = AppDomain.CurrentDomain.BaseDirectory;
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    string full = Path.GetFullPath(dir).TrimEnd('\\', '/');
+                    if (full.Length > 0) return full;
+                }
+            }
+            catch (Exception) { }
+
+            try
+            {
+                string location = Assembly.GetExecutingAssembly().Location;
+                if (!string.IsNullOrEmpty(location))
+                {
+                    string dir = Path.GetDirectoryName(location);
+                    if (!string.IsNullOrEmpty(dir)) return dir.TrimEnd('\\', '/');
+                }
+            }
+            catch (Exception) { }
+
+            return null;
+        }
+
+        private static bool IsWritableDirectory(string dir)
+        {
+            try
+            {
+                Directory.CreateDirectory(dir);
+                string probe = Path.Combine(dir, ".nano-write-test-" + Guid.NewGuid().ToString("N") + ".tmp");
+                using (File.Create(probe)) { }
+                File.Delete(probe);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private static bool TryMigrateLegacyConfig(string appDir, string legacyDir)
+        {
+            try
+            {
+                foreach (string name in new[] { "settings.json", "shell-backup.json" })
+                {
+                    string target = Path.Combine(appDir, name);
+                    string source = Path.Combine(legacyDir, name);
+                    if (File.Exists(target) || !File.Exists(source)) continue;
+                    File.Copy(source, target, false);
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private static bool SameDirectory(string a, string b)
+        {
+            try
+            {
+                return string.Equals(
+                    Path.GetFullPath(a).TrimEnd('\\', '/'),
+                    Path.GetFullPath(b).TrimEnd('\\', '/'),
+                    StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         public static AppSettings Load()

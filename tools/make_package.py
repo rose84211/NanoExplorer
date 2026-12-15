@@ -23,13 +23,14 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "src", "NanoExplorer", "bin", "Release", "net48")
 DIST = os.path.join(ROOT, "dist")
-VERSION = "0.9.32"
+VERSION = "0.9.33"
 
 # 上传目标（GitHub）。凭据不入库：见 gh_token()。
 OWNER = "rose84211"
 REPO = "NanoExplorer"
 VERSION_ARCHIVE = "NanoExplorer-%s.7z" % VERSION
 VERSION_ARCHIVE_ZIP = "NanoExplorer-%s-win64.zip" % VERSION
+VERSION_SETUP = "NanoExplorer-%s-Setup.exe" % VERSION
 
 # 安装/卸载只在"从旧版本升级"时需要用管理员权限：旧版（≤0.9.17）以管理员运行，
 # 普通权限既杀不掉那个进程，也删不掉它注册的两个计划任务。程序本身不再需要提权。
@@ -71,7 +72,7 @@ ping -n 2 127.0.0.1 >nul
 echo        完成
 echo.
 
-echo [3/5] 复制文件到 %DEST%
+echo [3/5] 复制文件到 %DEST%（配置与日志也保存在这里）
 if not exist "%DEST%" mkdir "%DEST%"
 copy /y "%SRC%NanoExplorer.exe" "%DEST%\" >nul
 if errorlevel 1 goto copyfail
@@ -104,6 +105,8 @@ explorer.exe "%DEST%\NanoExplorer.exe"
 ping -n 4 127.0.0.1 >nul
 tasklist /fi "IMAGENAME eq NanoExplorer.exe" 2>nul | find /i "NanoExplorer.exe" >nul || start "" "%DEST%\NanoExplorer.exe"
 echo.
+echo 配置 settings.json 与日志已保存在安装目录：%DEST%
+echo.
 echo 提示：关闭窗口不会退出程序，它会留在托盘里继续接管 Win+E 等请求；
 echo       要真正退出请用托盘右键菜单「退出 NanoExplorer」。
 echo.
@@ -135,7 +138,8 @@ echo ==================================================
 echo    NanoExplorer 卸载程序
 echo ==================================================
 echo.
-echo 将移除：打开方式接管（还原为系统默认）、开机启动项、快捷方式、程序文件。
+echo 将移除：打开方式接管（还原为系统默认）、开机启动项、快捷方式、程序文件，
+echo 以及安装目录里的配置与日志（%DEST%）。要保留配置请先备份 settings.json。
 echo.
 set "OK="
 set /p "OK=确认卸载？输入 Y 继续："
@@ -179,13 +183,17 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
     升级上来时能结束旧进程、清掉旧计划任务；装好之后程序自己从不请求提权。
 
 二、安装（推荐）
-  0. 包内文件名是英文（中文名在 zip 里容易解压成乱码）：
+  A. 安装程序（最省事）：双击 NanoExplorer-%VER%-Setup.exe
+       选安装目录（默认 %LOCALAPPDATA%\Programs\NanoExplorer）→ 点"安装"即可；
+       安装程序会复制文件、注册系统接管、设置开机启动、创建快捷方式，
+       并在 Windows「设置 → 应用」里登记卸载项。默认不需要管理员权限。
+  B. 脚本安装：包内文件名是英文（中文名在 zip 里容易解压成乱码）：
        install.cmd = 安装     uninstall.cmd = 卸载     README.txt = 本说明
   1. 把压缩包解压到任意目录，不要在压缩包里直接双击
   2. 若程序来自网络，先右键 NanoExplorer.exe → 属性 → 勾选"解除锁定"
   3. 双击 install.cmd（= 安装），它会：
        检查 .NET Framework 4.8
-       复制到 %LOCALAPPDATA%\Programs\NanoExplorer
+       复制到 %LOCALAPPDATA%\Programs\NanoExplorer（配置与日志也保存在这里）
        注册"双击文件夹 / 盘符 / 此电脑 用 NanoExplorer 打开"（只写当前用户）
        创建桌面与开始菜单快捷方式
        询问是否开机启动（写入当前用户的启动项，不弹 UAC）
@@ -218,13 +226,18 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
       （那是它自己的文件关联，本程序不抢）
 
 六、卸载
-  双击 uninstall.cmd（= 卸载）：还原系统默认打开方式、删除开机启动项、删除快捷方式
-  与程序文件；顺手清掉旧版本留下的两个计划任务（NanoExplorer / NanoExplorer.Run）。
+  安装版：在 Windows「设置 → 应用 → NanoExplorer → 卸载」，或运行安装目录里的
+  Uninstall.exe（会问是保留 settings.json 还是连配置一起删）；
+  脚本版：双击 uninstall.cmd（= 卸载）：还原系统默认打开方式、删除开机启动项、删除
+  快捷方式、程序文件（以及安装目录里的配置与日志）；顺手清掉旧版本留下的两个计划
+  任务（NanoExplorer / NanoExplorer.Run）。需要保留配置请先备份 settings.json。
   也可以先在程序里 右上角设置菜单→ 还原为系统默认，再手工删除目录。
 
 七、出问题时看日志
-  %APPDATA%\NanoExplorer\app.log       启动、接管判定、钩子状态
-  %APPDATA%\NanoExplorer\error.log     异常堆栈
+  安装目录\app.log       启动、接管判定、钩子状态
+  安装目录\error.log     异常堆栈
+  （0.9.33 起配置和日志都在安装目录里；旧版本在 %APPDATA%\NanoExplorer，
+    升级时旧配置会自动复制过来。程序的设置菜单 →「打开配置目录」可直接打开它）
   重点两行：
       启动 NanoExplorer x.y.z | 64 位进程=… | 管理员=…
       接管健康检查: Active healthy=True
@@ -469,7 +482,26 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
 
 二十五、SmartScreen 提示
   程序未做代码签名，首次运行可能提示"Windows 已保护你的电脑"：
-  点"更多信息" → "仍要运行"。
+  点"更多信息" → "仍要运行"。（Setup.exe 也一样。）
+
+二十六、安装包与配置保存在安装目录（0.9.33）
+  · 新增标准安装程序 NanoExplorer-%VER%-Setup.exe：双击后选安装目录（默认
+    %LOCALAPPDATA%\Programs\NanoExplorer）→ 点「安装」即可，装完自动启动。
+    它负责：复制程序文件、注册文件夹 / 盘符 / 此电脑的打开方式（只写 HKCU）、
+    设置开机启动、创建桌面与开始菜单快捷方式，并在 Windows「设置 → 应用」
+    （控制面板「程序和功能」同样能看到）里登记卸载项。默认不需要管理员权限。
+    也支持静默参数（脚本、批量安装用）：
+      NanoExplorer-%VER%-Setup.exe /silent [/dir=目录] [/autostart] [/no-launch] [/no-shortcuts]
+      Uninstall.exe /uninstall /silent [/keepconfig]
+  · 配置搬家：settings.json、收藏、接管备份（shell-backup.json）和日志（app.log /
+    error.log）从这一版起都保存在安装目录里（以前在 %APPDATA%\NanoExplorer）。
+    把安装目录整个拷走就是一份便携版，配置跟着走。从旧版本升级时，首次启动自动把
+    %APPDATA%\NanoExplorer 里的旧配置复制一份到安装目录（旧文件留着当备份，不删）。
+    只有安装目录不可写（例如手动把 exe 解压进了 Program Files）才仍用
+    %APPDATA%\NanoExplorer。
+  · 卸载：在「设置 → 应用 → NanoExplorer → 卸载」，或运行安装目录里的 Uninstall.exe，
+    会问是保留配置还是连配置一起删；卸载会还原系统默认打开方式、删除快捷方式、
+    开机启动项、卸载登记和程序文件。设置菜单里的「打开配置目录」现在打开的就是安装目录。
 """.replace("%VER%", VERSION)
 
 
@@ -488,6 +520,18 @@ def main():
 
     for f in ("NanoExplorer.exe", "NanoExplorer.exe.config"):
         shutil.copy2(os.path.join(BIN, f), os.path.join(stage, f))
+
+    # 安装程序：重新编译（把刚构建好的主程序内嵌进去），产出单文件 Setup.exe
+    setup_proj = os.path.join(ROOT, "tools", "setup", "NanoExplorerSetup", "NanoExplorerSetup.csproj")
+    setup_build = subprocess.run(["dotnet", "build", setup_proj, "-c", "Release", "-v", "q"], cwd=ROOT)
+    if setup_build.returncode != 0:
+        print("安装程序编译失败，停止出包")
+        sys.exit(1)
+    setup_src = os.path.join(ROOT, "tools", "setup", "NanoExplorerSetup", "bin", "Release", "net48",
+                             "NanoExplorerSetup.exe")
+    shutil.copy2(setup_src, os.path.join(stage, VERSION_SETUP))
+    shutil.copy2(setup_src, os.path.join(DIST, VERSION_SETUP))
+    print("安装程序: %s (%.0f KB)" % (VERSION_SETUP, os.path.getsize(setup_src) / 1024))
 
     # 文件名只用 ASCII：中文名在 zip 里没有可靠编码（资源管理器按 OEM 代码页读），
     # 换台机器解压可能变成乱码。中文都在文件内容里。
@@ -527,6 +571,10 @@ def main():
                                          os.path.getsize(os.path.join(DIST, name + ".7z")) / 1024))
     for f in sorted(os.listdir(stage)):
         print("   %-28s %8.0f B" % (f, os.path.getsize(os.path.join(stage, f))))
+
+    # dist 根目录留一份可直接双击的 exe / config
+    for f in ("NanoExplorer.exe", "NanoExplorer.exe.config"):
+        shutil.copy2(os.path.join(BIN, f), os.path.join(DIST, f))
 
     if "--no-push" in sys.argv:
         print("（--no-push：跳过上传 GitHub）")
@@ -662,8 +710,8 @@ def make_release(tag):
             "name": "NanoExplorer " + VERSION,
             "body": "本版变更见 README 的「更新记录」：\n"
                     "https://github.com/%s/%s/blob/main/README.md\n\n"
-                    "下载后在空目录里解压，双击 NanoExplorer.exe 即可运行；"
-                    "安装（右键菜单/开机启动）请用包里的 install.cmd。"
+                    "下载 NanoExplorer-0.9.33-Setup.exe 后双击安装最省事（默认装到 %LOCALAPPDATA%\\Programs\\NanoExplorer，"
+                    "不需要管理员权限，配置与日志保存在安装目录里）；也可以下载 zip / 7z 解压后双击 NanoExplorer.exe 直接运行。"
                     % (OWNER, REPO),
             "draft": False,
             "prerelease": False,
@@ -689,7 +737,8 @@ def make_release(tag):
     if st == 200 and isinstance(assets, list):
         existing = set(a.get("name") for a in assets)
 
-    for pattern, ctype in ((VERSION_ARCHIVE, "application/octet-stream"),
+    for pattern, ctype in ((VERSION_SETUP, "application/octet-stream"),
+                           (VERSION_ARCHIVE, "application/octet-stream"),
                            (VERSION_ARCHIVE_ZIP, "application/zip")):
         path = os.path.join(DIST, pattern)
         if not os.path.exists(path):
