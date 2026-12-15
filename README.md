@@ -46,7 +46,7 @@ Windows 多标签文件管理器。给系统自带资源管理器套一层 Chrom
 | **接管自愈** | ✅ | 程序被移动后启动时自动修好注册表里的旧路径 |
 | **接管开关** | ✅ | 右上角 ⚙：接管 / 随 Windows 启动 / 导航窗格 / 字体大小 / 还原系统默认 |
 | **运行日志可选** | ✅ | 默认不写日志；右上角 ⚙ → 诊断 → 记录运行日志打开后才写安装目录的 `app.log` / `error.log`（单文件 1MB / 512KB 封顶，防越积越大） |
-| **降低杀软误报** | ✅ | 0.9.37：快捷方式改用原生 IShellLink（不再用 WScript.Shell）、合并隐藏子进程、无旧任务时不调 schtasks、卸载临时名去 `.exe`；支持环境变量配置代码签名 |
+| **降低杀软误报** | ✅ | 0.9.38：安装/卸载的系统接管与开机启动全部在安装器进程内写注册表，不再隐藏拉起 `NanoExplorer.exe /register` 等子进程；覆盖快捷方式先删后建（绕开 360 拒绝原地改写 `.lnk`）；0.9.37：IShellLink 替代 WScript.Shell、无旧任务不调 schtasks、卸载临时名去 `.exe`；支持环境变量配置代码签名 |
 | **最大化不盖任务栏** | ✅ | 拦截 `WM_GETMINMAXINFO` 把最大化限制在显示器工作区，状态栏不会被任务栏挡住 |
 
 ## 构建
@@ -68,7 +68,7 @@ dotnet build -c Release
 python tools/make_package.py      # 产出 dist/NanoExplorer-<版本>-win64.zip
 ```
 
-包内结构（`dist/NanoExplorer-0.9.37/` 是同一份内容，可直接拷贝文件夹）：
+包内结构（`dist/NanoExplorer-0.9.38/` 是同一份内容，可直接拷贝文件夹）：
 
 | 文件 | 用途 |
 |---|---|
@@ -93,10 +93,28 @@ python tools/make_package.py      # 产出 dist/NanoExplorer-<版本>-win64.zip
   安装脚本仍会先检查 .NET Framework 4.8（`Release >= 528040`）。
 - 包内文件名一律 ASCII（中文名在 zip 里没有可靠编码，资源管理器解压常乱码）；中文只出现在**文件内容**里，用 GBK + CRLF，`cmd` 直接能显示。
 - 脚本对应的命令行开关：`/register`、`/unregister`、`/autostart`、`/noautostart`、
-  `/safe`、`/diag`。0.9.37 起 `/register` 可与 `/autostart`、`/noautostart` 写在同一条命令行里
-  （安装器只用一次 `NanoExplorer.exe /register /autostart` 完成接管和开机启动）。
+  `/safe`、`/diag`。0.9.37 起 `/register` 可与 `/autostart`、`/noautostart` 写在同一条命令行里；
+  0.9.38 起安装器不再调用这些命令，系统接管/开机启动/卸载还原都在安装器进程内直接写注册表。
 
 ## 更新记录
+
+**版本 0.9.38 — 安装器不再拉起隐藏子进程（360 进程防护误报）**
+
+- **背景**：0.9.37 在本机安装到 `D:\Program Files\NanoExplorer` 时，360 仍弹「进程防护：
+  有风险程序正准备运行」拦截 `NanoExplorer.exe`。原因是安装器隐藏拉起
+  `NanoExplorer.exe /register /autostart` 子进程写文件夹接管键，未签名安装器 + 隐藏子进程
+  + 改系统默认打开方式，正好撞上行为特征。
+- **安装器进程内注册**：系统接管（目录 / 盘符 / 此电脑三个根键的默认动词与
+  `NanoExplorerOpen` 动词、图标、命令）、`shell-backup.json` 备份、开机启动 Run 键，
+  全部由安装器自己直接写注册表，规则与备份格式与主程序 `ShellIntegration` 完全一致；
+  安装过程不再产生任何 `NanoExplorer.exe` 子进程（`/no-launch` 时一个进程都不起）。
+- **安装器进程内还原**：`Setup /uninstall` 按备份还原默认动词、清 Run 键和旧计划任务，
+  不再调用 `NanoExplorer.exe /unregister`；主程序 `/uninstall` 路径不变。
+- **快捷方式先删后写**：360 的快捷方式防护会拒绝未知程序原地改写已有 `.lnk`
+  （`IPersistFile.Save` 返回 `E_ACCESSDENIED`），覆盖安装时先删旧文件再新建，避免升级后
+  快捷方式仍指向旧目录。
+- **已知边界**：主程序仍是无签名 exe，首次被程序拉起时个别 360 配置仍可能弹进程防护。
+  根治仍是提交 360 误报/开放平台白名单 + 代码签名（见 0.9.37 说明）；打包脚本已支持签名。
 
 **版本 0.9.35 — 安装器去掉 cmd 自删与自复制（减少杀软误报）**
 

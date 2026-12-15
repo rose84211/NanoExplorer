@@ -280,15 +280,12 @@ namespace NanoExplorerSetup
             var warnings = new List<string>();
 
             // 2) 注册系统接管（只写 HKCU：文件夹 / 盘符 / 此电脑）+ 开机启动
-            //    0.9.37 起合并成一次调用：以前先 /register 再 /autostart|/noautostart 各起一次
-            //    隐藏子进程，安装器连续起两个隐藏进程的行为很像木马投递器，能少一次是一次。
+            //    0.9.38 起全部在安装器进程内直接写注册表，不再隐藏拉起 NanoExplorer.exe 子进程：
+            //    未签名的安装器 + 隐藏子进程 + 写文件夹接管键，会被 360「进程防护」按木马行为拦截。
             report("注册系统接管（文件夹 / 盘符 / 此电脑）并设置开机启动 ...");
-            int code;
-            string initArgs = autoStart ? "/register /autostart" : "/register /noautostart";
-            if (!RunHidden(exePath, initArgs, 30000, out code) || code != 0)
-            {
-                warnings.Add("注册系统打开方式或开机启动未成功（可能是安全软件拦截），装好后可在程序右上角设置菜单里重试");
-            }
+            string initWarning;
+            SetupShellIntegration.Register(target, exePath, autoStart, out initWarning);
+            if (!string.IsNullOrEmpty(initWarning)) warnings.Add(initWarning);
 
             // 4) 快捷方式
             if (manageShortcuts)
@@ -328,18 +325,9 @@ namespace NanoExplorerSetup
             if (launch)
             {
                 report("启动 NanoExplorer ...");
-                try
-                {
-                    Process.Start(new ProcessStartInfo(exePath)
-                    {
-                        UseShellExecute = true,
-                        WorkingDirectory = target
-                    });
-                }
-                catch (Exception ex)
-                {
-                    warnings.Add("启动失败：" + ex.Message);
-                }
+                string launchError;
+                LaunchApp(exePath, target, out launchError);
+                if (!string.IsNullOrEmpty(launchError)) warnings.Add("启动失败：" + launchError);
             }
 
             report("安装完成");
@@ -391,26 +379,7 @@ namespace NanoExplorerSetup
             }
 
             report("还原系统默认打开方式 ...");
-            string exePath = Path.Combine(target, ExeName);
-            if (File.Exists(exePath))
-            {
-                int code;
-                if (!RunHidden(exePath, "/unregister", 30000, out code) || code != 0)
-                {
-                    warnings.Add("还原系统默认打开方式可能未完全成功（可手工检查文件夹的打开方式）");
-                }
-            }
-            else
-            {
-                try
-                {
-                    using (RegistryKey run = Registry.CurrentUser.OpenSubKey(RunKeyPath, true))
-                    {
-                        if (run != null) run.DeleteValue(RunValueName, false);
-                    }
-                }
-                catch (Exception) { }
-            }
+            SetupShellIntegration.Restore(target);
 
             report("删除快捷方式 ...");
             ShortcutHelper.Remove(ShortcutHelper.DesktopShortcutPath);
@@ -646,33 +615,21 @@ namespace NanoExplorerSetup
             }
         }
 
-        private static bool RunHidden(string exe, string arguments, int timeoutMs, out int exitCode)
+        /// <summary>安装完成后启动主程序（普通 ShellExecute，等同用户双击快捷方式）。</summary>
+        private static void LaunchApp(string exePath, string target, out string error)
         {
-            exitCode = -1;
+            error = null;
             try
             {
-                var psi = new ProcessStartInfo(exe, arguments)
+                Process.Start(new ProcessStartInfo(exePath)
                 {
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    WindowStyle = ProcessWindowStyle.Hidden,
-                    WorkingDirectory = Path.GetDirectoryName(exe)
-                };
-                using (Process p = Process.Start(psi))
-                {
-                    if (p == null) return false;
-                    if (!p.WaitForExit(timeoutMs))
-                    {
-                        try { p.Kill(); } catch (Exception) { }
-                        return false;
-                    }
-                    exitCode = p.ExitCode;
-                    return true;
-                }
+                    UseShellExecute = true,
+                    WorkingDirectory = target
+                });
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                return false;
+                error = ex.Message;
             }
         }
 
@@ -826,6 +783,15 @@ namespace NanoExplorerSetup
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(shortcutPath));
+
+                // 0.9.38：已有快捷方式先删再写。360 的快捷方式防护会拒绝未知程序"原地改写"
+                // 桌面/开始菜单里已有的 .lnk（IPersistFile.Save 返回 E_ACCESSDENIED），
+                // 但允许删除后新建；否则升级安装时快捷方式会悄悄留在旧路径上。
+                if (File.Exists(shortcutPath))
+                {
+                    try { File.Delete(shortcutPath); }
+                    catch (Exception) { }
+                }
 
                 link = (IShellLinkW)new ShellLinkCoClass();
                 link.SetPath(targetExe);

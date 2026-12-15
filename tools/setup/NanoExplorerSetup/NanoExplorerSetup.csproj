@@ -14,8 +14,8 @@
     <AssemblyTitle>NanoExplorer 安装程序</AssemblyTitle>
     <Company>NanoExplorer</Company>
     <Copyright>Copyright (C) 2026 NanoExplorer</Copyright>
-    <Version>0.9.37</Version>
-    <FileVersion>0.9.37.0</FileVersion>
+    <Version>0.9.38</Version>
+    <FileVersion>0.9.38.0</FileVersion>
     <DebugType>none</DebugType>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
   </PropertyGroup>
@@ -23,6 +23,7 @@
   <ItemGroup>
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.Runtime.Serialization" />
   </ItemGroup>
 
   <!-- 内嵌主程序：安装包是单个 exe，不依赖旁边的文件 -->

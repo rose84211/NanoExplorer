@@ -23,7 +23,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "src", "NanoExplorer", "bin", "Release", "net48")
 DIST = os.path.join(ROOT, "dist")
-VERSION = "0.9.37"
+VERSION = "0.9.38"
 
 # 上传目标（GitHub）。凭据不入库：见 gh_token()。
 OWNER = "rose84211"
@@ -610,6 +610,17 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
          直接运行 NanoExplorer.exe（不走安装器）。
   · 说明：未签名的单文件安装器本质上就是"释放并运行内嵌 exe"，无论怎么改都可能被个别
     启发式引擎误判；要稳定不被告警，最终还是要靠代码签名 + 厂商白名单。
+
+三十一、安装器不再拉起隐藏子进程（0.9.38）
+  · 背景：0.9.37 安装时仍会被 360「进程防护」拦截 NanoExplorer.exe —— 安装器隐藏拉起
+    NanoExplorer.exe /register /autostart 子进程、由未签名安装器写文件夹接管键，正撞行为特征。
+  · 安装器进程内直接注册：系统接管（三个根键的默认动词、NanoExplorerOpen\Icon\command）、
+    备份 shell-backup.json、开机启动 Run 键，全部由安装器自己写，规则和备份格式与主程序一致；
+    卸载时也由安装器自己按备份还原，不再调用 NanoExplorer.exe /unregister。
+    （主程序的 /register /unregister /autostart 命令仍保留，供脚本与自愈使用。）
+  · 快捷方式先删后写：360 的快捷方式防护会拒绝未知程序原地改写已有 .lnk（E_ACCESSDENIED），
+    所以覆盖安装时先删除旧 .lnk 再新建，避免升级后快捷方式仍指向旧目录。
+  · 仍建议：提交 360 误报反馈页 / 软件开放平台，条件允许时做代码签名（见第三十节）。
 """.replace("%VER%", VERSION)
 
 
