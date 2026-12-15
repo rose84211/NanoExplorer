@@ -23,7 +23,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "src", "NanoExplorer", "bin", "Release", "net48")
 DIST = os.path.join(ROOT, "dist")
-VERSION = "0.9.34"
+VERSION = "0.9.35"
 
 # 上传目标（GitHub）。凭据不入库：见 gh_token()。
 OWNER = "rose84211"
@@ -226,8 +226,8 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
       （那是它自己的文件关联，本程序不抢）
 
 六、卸载
-  安装版：在 Windows「设置 → 应用 → NanoExplorer → 卸载」，或运行安装目录里的
-  Uninstall.exe（会问是保留 settings.json 还是连配置一起删）；
+  安装版：在 Windows「设置 → 应用 → NanoExplorer → 卸载」，或执行安装目录里主程序的
+  NanoExplorer.exe /uninstall（会问是保留 settings.json 还是连配置一起删）；
   脚本版：双击 uninstall.cmd（= 卸载）：还原系统默认打开方式、删除开机启动项、删除
   快捷方式、程序文件（以及安装目录里的配置与日志）；顺手清掉旧版本留下的两个计划
   任务（NanoExplorer / NanoExplorer.Run）。需要保留配置请先备份 settings.json。
@@ -492,16 +492,16 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
     （控制面板「程序和功能」同样能看到）里登记卸载项。默认不需要管理员权限。
     也支持静默参数（脚本、批量安装用）：
       NanoExplorer-%VER%-Setup.exe /silent [/dir=目录] [/autostart] [/no-launch] [/no-shortcuts]
-      Uninstall.exe /uninstall /silent [/keepconfig]
+      NanoExplorer.exe /uninstall [/silent] [/keepconfig]      （系统「设置 → 应用」卸载项调用的命令）
   · 配置搬家：settings.json、收藏、接管备份（shell-backup.json）和日志（app.log /
     error.log）从这一版起都保存在安装目录里（以前在 %APPDATA%\NanoExplorer）。
     把安装目录整个拷走就是一份便携版，配置跟着走。从旧版本升级时，首次启动自动把
     %APPDATA%\NanoExplorer 里的旧配置复制一份到安装目录（旧文件留着当备份，不删）。
     只有安装目录不可写（例如手动把 exe 解压进了 Program Files）才仍用
     %APPDATA%\NanoExplorer。
-  · 卸载：在「设置 → 应用 → NanoExplorer → 卸载」，或运行安装目录里的 Uninstall.exe，
-    会问是保留配置还是连配置一起删；卸载会还原系统默认打开方式、删除快捷方式、
-    开机启动项、卸载登记和程序文件。设置菜单里的「打开配置目录」现在打开的就是安装目录。
+  · 卸载：在「设置 → 应用 → NanoExplorer → 卸载」，或执行安装目录里主程序的
+    NanoExplorer.exe /uninstall，会问是保留配置还是连配置一起删；卸载会还原系统默认打开方式、
+    删除快捷方式、开机启动项、卸载登记和程序文件。设置菜单里的「打开配置目录」现在打开的就是安装目录。
 
 二十七、收进托盘时关闭所有标签 + 鼠标中键关闭标签（0.9.34）
   · 关闭窗口收进托盘时，所有标签一并关闭：每个标签对应的系统文件视图、COM 引用
@@ -510,6 +510,23 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
     所在的目录；打开新目录（如微信"打开所在文件夹"）时就直接开那个目录。
   · 标签支持鼠标中键（滚轮键）单击直接关闭，和浏览器一致。左键点 ×、Ctrl+W、
     标签右键"关闭"照旧可用；中键只对标签本身生效，点标签栏空白处不会关东西。
+
+二十八、安装器不再自复制 / 不再用 cmd 自删（0.9.35）
+  · 0.9.34 的安装器被 360 启发式报成"木马(银狐木马)"：单文件安装器内嵌主程序、安装时
+    把自身复制成 Uninstall.exe、卸载时调用 cmd.exe 延时自删，这几条叠在一起正好撞上
+    木马投递器的典型行为链，加上程序没有数字签名，就被按可疑家族直接隔离了。
+  · 0.9.35 起：
+      - 不再把安装器自身复制成 Uninstall.exe。卸载改由主程序自己完成：
+        NanoExplorer.exe /uninstall（Windows「设置 → 应用」的卸载按钮调用的就是它），
+        安装/升级时还会顺手清掉旧版留下的 Uninstall.exe；
+      - 卸载不再调用 cmd.exe 的 ping & del/rmdir 延时自删：主程序删掉其他文件后，
+        把正在运行的自身改名移出安装目录到临时目录（重启后删除，排不上就留在 %TEMP%
+        由系统清理），安装目录随即整个删除；保留配置时只剩 settings.json。
+      - 手动卸载：NanoExplorer.exe /uninstall [/keepconfig] [/silent]；
+        直接运行 Setup.exe /uninstall /silent 也仍然可用。
+  · 说明：安装器仍是未签名的单文件 exe，首次运行仍可能被 SmartScreen 或国产杀软提示；
+    遇到误报可在 360 误报反馈页（https://open.soft.360.cn/report.php）提交样本，
+    彻底减少误报需要给主程序和安装器做代码签名。
 """.replace("%VER%", VERSION)
 
 
@@ -718,9 +735,9 @@ def make_release(tag):
             "name": "NanoExplorer " + VERSION,
             "body": "本版变更见 README 的「更新记录」：\n"
                     "https://github.com/%s/%s/blob/main/README.md\n\n"
-                    "下载 NanoExplorer-0.9.34-Setup.exe 后双击安装最省事（默认装到 %%LOCALAPPDATA%%\\Programs\\NanoExplorer，"
+                    "下载 NanoExplorer-%s-Setup.exe 后双击安装最省事（默认装到 %%LOCALAPPDATA%%\\Programs\\NanoExplorer，"
                     "不需要管理员权限，配置与日志保存在安装目录里）；也可以下载 zip / 7z 解压后双击 NanoExplorer.exe 直接运行。"
-                    % (OWNER, REPO),
+                    % (OWNER, REPO, VERSION),
             "draft": False,
             "prerelease": False,
         }

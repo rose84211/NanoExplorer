@@ -13,6 +13,7 @@ namespace NanoExplorer
     {
         private SingleInstanceBridge _bridge;
         private static bool _diagnosticsFromArgs;
+        private static bool _uninstalling;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -32,6 +33,16 @@ namespace NanoExplorer
                 IsElevatedProcess(),
                 Environment.OSVersion.VersionString,
                 string.Join(" ", e.Args ?? new string[0])));
+
+            // 卸载：系统「设置 → 应用」的卸载项调用的就是 NanoExplorer.exe /uninstall。
+            // 不走单实例转发，自己把其他实例结束掉后清理安装目录。
+            if (options.Uninstall)
+            {
+                _uninstalling = true;
+                int code = UninstallService.Run(options.Silent, options.KeepConfig);
+                Shutdown(code);
+                return;
+            }
 
             // 0.9.14 起不再有搜索索引，顺手清掉老版本留下的缓存（全盘那份有几十 MB）。
             RemoveLegacyIndexCache();
@@ -335,7 +346,7 @@ namespace NanoExplorer
 
         private static void LogError(Exception ex)
         {
-            if (ex == null) return;
+            if (ex == null || _uninstalling) return;
 
             try
             {
@@ -348,6 +359,8 @@ namespace NanoExplorer
 
         private static void LogInfo(string message)
         {
+            // 卸载已经/正在清空安装目录，别再把 app.log 写回去
+            if (_uninstalling) return;
             try
             {
                 string path = Path.Combine(SettingsStore.ConfigDirectory, "app.log");

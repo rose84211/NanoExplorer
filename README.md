@@ -66,7 +66,7 @@ dotnet build -c Release
 python tools/make_package.py      # 产出 dist/NanoExplorer-<版本>-win64.zip
 ```
 
-包内结构（`dist/NanoExplorer-0.9.34/` 是同一份内容，可直接拷贝文件夹）：
+包内结构（`dist/NanoExplorer-0.9.35/` 是同一份内容，可直接拷贝文件夹）：
 
 | 文件 | 用途 |
 |---|---|
@@ -80,7 +80,7 @@ python tools/make_package.py      # 产出 dist/NanoExplorer-<版本>-win64.zip
 安装程序源码在 `tools/setup/NanoExplorerSetup/`（SDK 风格 net48 WinForms 工程，内嵌主程序 exe），
 `make_package.py` 会自动编译并把 `Setup.exe` 放进 `dist/`、压缩包与 GitHub Release。
 静默参数：`Setup.exe /silent [/dir=目录] [/autostart] [/no-launch] [/no-shortcuts]`、
-`Uninstall.exe /uninstall /silent [/keepconfig]`。
+`NanoExplorer.exe /uninstall [/silent] [/keepconfig]`（卸载项登记的就是这条命令，安装器不再复制出 Uninstall.exe）。
 
 要点：
 
@@ -94,6 +94,23 @@ python tools/make_package.py      # 产出 dist/NanoExplorer-<版本>-win64.zip
   `/safe`、`/diag`。
 
 ## 更新记录
+
+**版本 0.9.35 — 安装器去掉 cmd 自删与自复制（减少杀软误报）**
+
+- **背景**：0.9.34 的 `Setup.exe` 被 360 启发式报成「木马(银狐木马)」并隔离。核查后是误报，
+  但安装器的行为链正好撞上木马投递器的特征：单文件安装器内嵌主程序、把自身复制成
+  `Uninstall.exe`、卸载时调用 `cmd.exe /c ping -n 3 127.0.0.1 & del/rmdir` 延时自删，
+  再加上没有数字签名。
+- **去掉自复制**：安装器不再写出 `Uninstall.exe`。卸载改由主程序自己完成：
+  `NanoExplorer.exe /uninstall [/silent] [/keepconfig]`，卸载登记项 `UninstallString`
+  直接指向它；安装/升级时顺手清掉旧版残留的 `Uninstall.exe`。
+- **去掉 cmd 延时自删**：新 `Services/UninstallService.cs` 在同一进程里结束其他实例、
+  还原系统打开方式、移除开机启动项/快捷方式/卸载登记、删除安装目录内文件；随后把正在
+  运行的自身改名移到 `%TEMP%`（尝试登记重启后删除，排不上就留给系统清理），安装目录
+  整个删除；保留配置时只剩 `settings.json`。`Setup.exe /uninstall /silent` 这条直调路径
+  也同步去掉了 `cmd.exe`。
+- **已知边界**：安装器仍是未签名单文件 exe，首次运行仍可能被 SmartScreen/国产杀软提示；
+  误报可到 360 反馈页提交样本，根治需要代码签名证书。
 
 **版本 0.9.30 — Ctrl+G 当前目录快速跳转（内建）**
 

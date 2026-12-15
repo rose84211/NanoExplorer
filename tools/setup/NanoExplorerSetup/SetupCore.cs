@@ -85,6 +85,15 @@ namespace NanoExplorerSetup
         private const string RunValueName = "NanoExplorer";
         private const string UninstallKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\NanoExplorer";
 
+        private const int MoveFileReplaceExisting = 0x1;
+        private const int MoveFileDelayUntilReboot = 0x4;
+
+        // 0.9.35 起不再把安装器复制成 Uninstall.exe，也不用 cmd.exe 延时自删：
+        // 卸载由安装目录里的主程序自己完成（NanoExplorer.exe /uninstall），
+        // 它会把正在运行的自身改名移出安装目录到临时目录。
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool MoveFileEx(string existingFileName, string newFileName, int flags);
+
         public static string Version
         {
             get
@@ -248,7 +257,6 @@ namespace NanoExplorerSetup
             report("复制程序文件 ...");
             string exePath = Path.Combine(target, ExeName);
             string cfgPath = Path.Combine(target, ConfigName);
-            string uninstPath = Path.Combine(target, UninstallerName);
 
             string writeError;
             if (!WriteEmbedded(ExeName, exePath, out writeError))
@@ -256,18 +264,17 @@ namespace NanoExplorerSetup
             if (!WriteEmbedded(ConfigName, cfgPath, out writeError))
                 return new SetupResult { Success = false, Error = writeError };
 
-            // 卸载程序 = 安装程序自身的一份拷贝
-            string selfError = null;
-            try
+            // 0.9.35 起卸载由主程序自己完成：不再把安装器复制成 Uninstall.exe。
+            // 从旧版（≤0.9.34）升级上来时，顺手清掉旧安装目录里遗留的 Uninstall.exe。
+            string legacyUninstaller = Path.Combine(target, UninstallerName);
+            if (!SamePath(legacyUninstaller, exePath))
             {
-                string self = Process.GetCurrentProcess().MainModule.FileName;
-                if (!SamePath(self, uninstPath)) CopyWithRetry(self, uninstPath);
+                try
+                {
+                    if (File.Exists(legacyUninstaller)) File.Delete(legacyUninstaller);
+                }
+                catch (Exception) { }
             }
-            catch (Exception ex)
-            {
-                selfError = "写入卸载程序失败：" + ex.Message;
-            }
-            if (selfError != null) return new SetupResult { Success = false, Error = selfError };
 
             var warnings = new List<string>();
 
@@ -317,7 +324,7 @@ namespace NanoExplorerSetup
             // 5) 控制面板「程序和功能」里的卸载信息
             report("写入卸载信息 ...");
             string regWarning;
-            WriteUninstallEntry(target, exePath, uninstPath, out regWarning);
+            WriteUninstallEntry(target, exePath, out regWarning);
             if (!string.IsNullOrEmpty(regWarning)) warnings.Add(regWarning);
 
             // 6) 启动
@@ -444,13 +451,20 @@ namespace NanoExplorerSetup
                 warnings.Add("清理安装目录时出错：" + ex.Message);
             }
 
-            // 卸载程序自身正在运行，删不掉：交给延迟命令，退出后再删（连目录一起删，或保留 settings.json）
+            // 卸载程序自身正在运行、删不掉：0.9.35 起不再调用 cmd.exe 延时自删，
+            // 而是把自身改名移出安装目录到临时目录（重启后删除，排不上就留在临时目录）。
+            // 如果安装器并不在安装目录里（例如直接运行 dist 里的 Setup.exe /uninstall），
+            // 安装目录删完就干净了，这里不需要处理自身。
+            if (IsUnderDirectory(selfPath, target))
+            {
+                if (!MoveRunningSelfOut(selfPath, target)) warnings.Add("卸载程序自身未能移除：" + selfPath);
+            }
+
+            // 安装目录已经空了（未保留配置且文件都删掉了）就一并删掉
             try
             {
-                if (deleteConfig)
-                    ScheduleDeferred("ping -n 3 127.0.0.1 >nul & rmdir /s /q \"" + target + "\"");
-                else
-                    ScheduleDeferred("ping -n 3 127.0.0.1 >nul & del /f /q \"" + selfPath + "\"");
+                if (Directory.Exists(target) && Directory.GetFileSystemEntries(target).Length == 0)
+                    Directory.Delete(target);
             }
             catch (Exception) { }
 
@@ -460,18 +474,6 @@ namespace NanoExplorerSetup
                 Success = true,
                 Warning = warnings.Count == 0 ? null : string.Join("\n· ", warnings.ToArray())
             };
-        }
-
-        private static void ScheduleDeferred(string command)
-        {
-            var psi = new ProcessStartInfo("cmd.exe", "/c " + command)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WindowStyle = ProcessWindowStyle.Hidden
-            };
-            Process p = Process.Start(psi);
-            if (p != null) p.Dispose();
         }
 
         private static bool DotNet48Installed()
@@ -647,28 +649,6 @@ namespace NanoExplorerSetup
             }
         }
 
-        private static void CopyWithRetry(string source, string destination)
-        {
-            for (int attempt = 0; ; attempt++)
-            {
-                try
-                {
-                    File.Copy(source, destination, true);
-                    return;
-                }
-                catch (IOException)
-                {
-                    if (attempt >= 5) throw;
-                    Thread.Sleep(200);
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    if (attempt >= 5) throw;
-                    Thread.Sleep(200);
-                }
-            }
-        }
-
         private static bool RunHidden(string exe, string arguments, int timeoutMs, out int exitCode)
         {
             exitCode = -1;
@@ -699,7 +679,7 @@ namespace NanoExplorerSetup
             }
         }
 
-        private static void WriteUninstallEntry(string target, string exePath, string uninstaller, out string warning)
+        private static void WriteUninstallEntry(string target, string exePath, out string warning)
         {
             warning = null;
             try
@@ -725,7 +705,7 @@ namespace NanoExplorerSetup
                     key.SetValue("Publisher", ProductName, RegistryValueKind.String);
                     key.SetValue("DisplayIcon", exePath, RegistryValueKind.String);
                     key.SetValue("InstallLocation", target, RegistryValueKind.String);
-                    key.SetValue("UninstallString", "\"" + uninstaller + "\"", RegistryValueKind.String);
+                    key.SetValue("UninstallString", "\"" + exePath + "\" /uninstall", RegistryValueKind.String);
                     key.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"), RegistryValueKind.String);
                     key.SetValue("NoModify", 1, RegistryValueKind.DWord);
                     key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
@@ -735,6 +715,59 @@ namespace NanoExplorerSetup
             catch (Exception ex)
             {
                 warning = "写入卸载信息失败：" + ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// 正在运行的 exe 删不掉，但可在同一磁盘卷内改名：先试 %TEMP%，跨盘时退到安装目录的同级目录。
+        /// 成功后再尽量登记重启后删除（普通权限通常排不上，失败就留在临时位置）。
+        /// </summary>
+        private static bool MoveRunningSelfOut(string selfPath, string target)
+        {
+            string name = "NanoExplorer-uninstall-" + Guid.NewGuid().ToString("N") + ".tmp.exe";
+            string parent = Path.GetDirectoryName(target);
+            string[] candidates =
+            {
+                Path.Combine(Path.GetTempPath(), name),
+                string.IsNullOrEmpty(parent) ? null : Path.Combine(parent, name)
+            };
+
+            foreach (string candidate in candidates)
+            {
+                if (string.IsNullOrEmpty(candidate)) continue;
+                try
+                {
+                    if (MoveFileEx(selfPath, candidate, MoveFileReplaceExisting))
+                    {
+                        MoveFileEx(candidate, null, MoveFileDelayUntilReboot);
+                        return true;
+                    }
+                }
+                catch (Exception) { }
+            }
+
+            try
+            {
+                File.Delete(selfPath);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private static bool IsUnderDirectory(string file, string directory)
+        {
+            try
+            {
+                string fullFile = Path.GetFullPath(file).TrimEnd('\\');
+                string fullDir = Path.GetFullPath(directory).TrimEnd('\\');
+                return fullFile.StartsWith(fullDir + "\\", StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 

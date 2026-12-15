@@ -12,6 +12,7 @@ namespace NanoExplorer.Services
     ///   /register                       注册接管后退出（供安装/脚本调用）
     ///   /unregister | /restore          还原系统默认后退出
     ///   /autostart | /noautostart       写入/移除开机启动项后退出（供安装脚本调用）
+    ///   /uninstall [/silent] [/keepconfig]  卸载本程序（系统「设置 → 应用」卸载项调用）
     ///   /diag                           自检模式（等同环境变量 NANOEXPLORER_DIAG=1）
     ///   /sw                             强制软件渲染（缺省行为）
     ///   /hw                             强制硬件加速（覆盖配置，用于排查或性能优先）
@@ -23,6 +24,9 @@ namespace NanoExplorer.Services
         public bool Unregister { get; private set; }
         public bool AutoStart { get; private set; }
         public bool AutoStartOff { get; private set; }
+        public bool Uninstall { get; private set; }
+        public bool Silent { get; private set; }
+        public bool KeepConfig { get; private set; }
         public bool Diagnostics { get; private set; }
 
         /// <summary>命令行对渲染模式的覆盖（null = 未指定，按配置走）。</summary>
@@ -35,7 +39,7 @@ namespace NanoExplorer.Services
         {
             get
             {
-                return Register || Unregister || AutoStart || AutoStartOff;
+                return Register || Unregister || AutoStart || AutoStartOff || Uninstall;
             }
         }
 
@@ -73,6 +77,18 @@ namespace NanoExplorer.Services
                             break;
                         case "noautostart":
                             options.AutoStartOff = true;
+                            break;
+                        case "uninstall":
+                            options.Uninstall = true;
+                            break;
+                        case "silent":
+                        case "s":
+                        case "quiet":
+                            options.Silent = true;
+                            break;
+                        case "keepconfig":
+                        case "keep-config":
+                            options.KeepConfig = true;
                             break;
                         case "diag":
                             options.Diagnostics = true;
