@@ -45,7 +45,9 @@ namespace NanoExplorer.Services
 
         /// <summary>
         /// 配置目录优先用程序所在目录（安装目录）。首次从旧版本（配置在 %APPDATA%）升上来时，
-        /// 把旧的 settings.json / shell-backup.json 复制一份过来，旧文件保留当备份，不删。
+        /// 把旧的 settings.json 复制一份过来，旧文件保留当备份，不删。
+        /// 旧版留下的 shell-backup.json 不再复制：0.9.39 起程序不写注册表，清理旧版接管项时
+        /// 安装目录里没有备份也能按「默认值是不是 NanoExplorerOpen」还原，用不着把旧备份带过来。
         /// 复制失败或程序目录不可写时继续用 %APPDATA%\NanoExplorer，避免看起来像丢配置。
         /// </summary>
         private static string ResolveConfigDirectory()
@@ -109,7 +111,7 @@ namespace NanoExplorer.Services
         {
             try
             {
-                foreach (string name in new[] { "settings.json", "shell-backup.json" })
+                foreach (string name in new[] { "settings.json" })
                 {
                     string target = Path.Combine(appDir, name);
                     string source = Path.Combine(legacyDir, name);

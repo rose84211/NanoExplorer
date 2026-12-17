@@ -218,18 +218,16 @@ namespace NanoExplorer
             }
 
             App.Note(string.Format(
-                "接管配置: 系统窗口接管={0} 钩子运行={1} 关窗留托盘={2} 双击接管={3} 对话框跟随={4}",
+                "运行配置: 系统窗口接管={0} 钩子运行={1} 关窗留托盘={2} 开机启动={3} 对话框跟随={4}",
                 _settings.ShouldTakeOverExplorerWindows,
                 _explorerTakeover != null && _explorerTakeover.IsRunning,
                 _settings.ShouldCloseToTray,
-                ShellIntegration.IsInstalled,
+                AutoStartManager.IsEnabled,
                 _fileDialogSync != null && _fileDialogSync.IsRunning));
 
             // 首帧渲染、Shell 视图与图标加载会留下一批一次性垃圾。等界面稳定后回收一次，
             // 把空闲页面还给系统，任务管理器里的内存才接近真实占用（需要时会自动换回）。
             TrimWorkingSetLater();
-
-            if (!App.DiagnosticsEnabled && !_options.SafeMode) MaybePromptTakeover();
         }
 
         /// <summary>
@@ -413,11 +411,10 @@ namespace NanoExplorer
                      " path=" + tab.ParsingName + " title=" + tab.Title +
                      " 条目=" + tab.Host.CountViewItems());
 
-            // 接管状态只读取，不改注册表（写入验证走命令行 /register、/unregister）
-            App.Diag("步骤12 接管状态: status=" + ShellIntegration.GetStatus() +
-                     " 有备份=" + ShellIntegration.HasBackup +
-                     " 开机启动=" + ShellIntegration.IsAutoStartEnabled +
-                     " 备份路径=" + ShellIntegration.BackupPath);
+            // 0.9.39 起不写注册表：这里只读状态（开机启动是启动文件夹快捷方式，旧版残留备份看文件）
+            App.Diag("步骤12 启动项: 开机启动=" + AutoStartManager.IsEnabled +
+                     " 启动快捷方式=" + (ShortcutHelper.StartupShortcutPath ?? "-") +
+                     " 旧版接管备份=" + LegacyRegistryCleanup.HasLegacyBackup);
 
             // 模拟"Shell 双击文件夹调起的第二个进程"把路径转发进来，必须开新标签
             HandleExternalRequest(SingleInstanceBridge.OpenCommand + @"C:\Windows\System32");
@@ -439,22 +436,14 @@ namespace NanoExplorer
                 double left = origin.X + SettingsPopup.HorizontalOffset;
                 double top = origin.Y + SettingsButton.ActualHeight + SettingsPopup.VerticalOffset;
                 geometry = string.Format(
-                    "菜单={0:F0}x{1:F0} 左={2:F0} 上={3:F0} 右={4:F0} 下={5:F0} 窗口={6:F0}x{7:F0} 勾选=[{8}][{9}]",
+                    "菜单={0:F0}x{1:F0} 左={2:F0} 上={3:F0} 右={4:F0} 下={5:F0} 窗口={6:F0}x{7:F0} 勾选=[{8}]",
                     menuRoot.ActualWidth, menuRoot.ActualHeight, left, top,
                     left + menuRoot.ActualWidth, top + menuRoot.ActualHeight,
-                    ActualWidth, ActualHeight, TakeoverCheck.Text, AutoStartCheck.Text);
+                    ActualWidth, ActualHeight, AutoStartCheck.Text);
             }
 
             App.Diag("步骤14 设置菜单: " + geometry + " | " + CaptureShot(shotDir, "shot-6-settings.png"));
             SettingsPopup.IsOpen = false;
-
-            MaybePromptTakeover();
-            await Task.Delay(900);
-            App.Diag("步骤15 接管引导: 提示条=" + InfoBar.Visibility +
-                     " 主按钮=" + InfoBarAction.Content + "/" + InfoBarAction.Visibility +
-                     " 次按钮=" + InfoBarAction2.Content + "/" + InfoBarAction2.Visibility +
-                     " | " + CaptureShot(shotDir, "shot-7-prompt.png"));
-            HideInfoBar();
 
             await DiagnosePanes(shotDir);
             DiagnoseBookmarks();
@@ -4373,53 +4362,6 @@ namespace NanoExplorer
             WindowActivator.ForceActivate(this);
         }
 
-        /// <summary>首次运行的接管引导。用提示条而不是模态框，不打断浏览。</summary>
-        private void MaybePromptTakeover()
-        {
-            if (_settings.TakeoverPromptAnswered) return;
-            if (ShellIntegration.IsInstalled) return;
-
-            ShowInfoBar(
-                "想让双击文件夹、双击“此电脑”都用 NanoExplorer 打开吗？随时可以在右上角 ⚙ 里还原。",
-                "立即接管", () => SetTakeover(true),
-                "以后再说", DismissTakeoverPrompt);
-        }
-
-        private void DismissTakeoverPrompt()
-        {
-            _settings.TakeoverPromptAnswered = true;
-            SaveSettings();
-            HideInfoBar();
-        }
-
-        private void SetTakeover(bool enable)
-        {
-            string message;
-
-            if (enable)
-            {
-                bool ok = ShellIntegration.Install(out message);
-                _settings.TakeoverEnabled = ok;
-                _settings.TakeoverPromptAnswered = true;
-                SaveSettings();
-
-                ShowInfoBar(ok
-                    ? "已接管：双击文件夹、驱动器、“此电脑”都会在 NanoExplorer 里打开。想恢复原样请点右上角 ⚙ → 还原系统默认。"
-                    : message);
-            }
-            else
-            {
-                bool ok = ShellIntegration.Uninstall(out message);
-                _settings.TakeoverEnabled = false;
-                _settings.TakeoverPromptAnswered = true;
-                SaveSettings();
-
-                ShowInfoBar(ok ? "已还原系统默认的文件夹打开方式。" : message);
-            }
-
-            App.Diag("接管切换: enable=" + enable + " status=" + ShellIntegration.GetStatus() + " 说明=" + message);
-        }
-
         private void SettingsButton_Click(object sender, RoutedEventArgs e)
         {
             RefreshSettingsMenu();
@@ -4515,12 +4457,6 @@ namespace NanoExplorer
 
         #endregion
 
-        private void ToggleTakeover_Click(object sender, RoutedEventArgs e)
-        {
-            SettingsPopup.IsOpen = false;
-            SetTakeover(!ShellIntegration.IsInstalled);
-        }
-
         private void ToggleExplorerTakeover_Click(object sender, RoutedEventArgs e)
         {
             SettingsPopup.IsOpen = false;
@@ -4574,15 +4510,17 @@ namespace NanoExplorer
         {
             SettingsPopup.IsOpen = false;
 
-            bool enable = !ShellIntegration.IsAutoStartEnabled;
-            bool ok = ShellIntegration.SetAutoStart(enable);
+            bool enable = !AutoStartManager.IsEnabled;
+            string error;
+            bool ok = AutoStartManager.SetEnabled(enable, out error);
 
-            _settings.StartWithWindows = enable;
-            SaveSettings();
+            RefreshSettingsMenu();
 
             ShowInfoBar(!ok
-                ? "设置开机启动失败。"
-                : (enable ? "已设置开机自动启动。" : "已取消开机自动启动。"));
+                ? "设置开机启动失败：" + error + "（如果装了 360 等安全软件，可能是它拦截了开机启动项，允许后重试）"
+                : (enable
+                    ? "已设置开机自动启动（在「启动」文件夹放了快捷方式，不写注册表）。"
+                    : "已取消开机自动启动。"));
         }
 
         private void ToggleLogging_Click(object sender, RoutedEventArgs e)
@@ -4599,23 +4537,23 @@ namespace NanoExplorer
                 : "已关闭日志：不再写入 app.log / error.log（已有日志文件保留，不会自动删除）。");
         }
 
-        /// <summary>一键还原：把接管和开机启动都退回到系统默认。</summary>
+        /// <summary>
+        /// 清理旧版（≤0.9.38）写进注册表的接管项，并移除开机启动快捷方式。
+        /// 0.9.39 起程序不写注册表，这里只做删除/还原；新装的版本点了也是空操作。
+        /// </summary>
         private void RestoreDefaults_Click(object sender, RoutedEventArgs e)
         {
             SettingsPopup.IsOpen = false;
 
             string message;
-            bool ok = ShellIntegration.Uninstall(out message);
-            ShellIntegration.SetAutoStart(false);
-            ShellIntegration.RemoveLegacyElevationTasks();
+            bool ok = LegacyRegistryCleanup.CleanAll(out message);
+            string autoError;
+            AutoStartManager.SetEnabled(false, out autoError);
 
-            _settings.TakeoverEnabled = false;
-            _settings.StartWithWindows = false;
-            _settings.TakeoverPromptAnswered = true;
-            SaveSettings();
+            RefreshSettingsMenu();
 
             ShowInfoBar(ok
-                ? "已还原系统默认设置：文件夹打开方式、开机启动都恢复了。"
+                ? "已清理旧版写入的注册表接管项（文件夹打开方式已还原为系统默认），并移除开机启动。"
                 : message);
         }
 
@@ -4627,33 +4565,6 @@ namespace NanoExplorer
         private bool _seenShowHidden;
         private bool _seenShowSystem;
         private bool _seenShowExtensions;
-
-        private void ToggleShowHidden_Click(object sender, RoutedEventArgs e)
-        {
-            bool target = !FolderOptions.ShowHiddenFiles;
-            if (!ApplyFolderOption(() => FolderOptions.ShowHiddenFiles = target)) return;
-
-            // 关掉"隐藏文件"后系统文件也就跟着看不见了（它本身就是隐藏文件）。
-            // 这里不偷偷改系统文件那一项的值 —— 和资源管理器保持一致，
-            // 打开隐藏文件时它还会回来；只在提示里说清楚。
-            AnnounceFolderOption(target ? "已显示隐藏文件" : "已隐藏隐藏文件");
-        }
-
-        private void ToggleShowSystemFiles_Click(object sender, RoutedEventArgs e)
-        {
-            bool target = !FolderOptions.ShowSystemFiles;
-            if (!ApplyFolderOption(() => FolderOptions.ShowSystemFiles = target)) return;
-
-            AnnounceFolderOption(target ? "已显示系统文件" : "已隐藏系统文件");
-        }
-
-        private void ToggleShowExtensions_Click(object sender, RoutedEventArgs e)
-        {
-            bool target = !FolderOptions.ShowFileExtensions;
-            if (!ApplyFolderOption(() => FolderOptions.ShowFileExtensions = target)) return;
-
-            AnnounceFolderOption(target ? "已显示文件扩展名" : "已隐藏文件扩展名");
-        }
 
         private void OpenFolderOptions_Click(object sender, RoutedEventArgs e)
         {
@@ -4670,46 +4581,10 @@ namespace NanoExplorer
         }
 
         /// <summary>
-        /// 改一项设置并让改动立刻可见：写注册表 → 通知外壳 → 刷新自己的视图。
-        /// 失败时提示原因，返回 false（调用方不再改文案）。
-        /// </summary>
-        private bool ApplyFolderOption(Action change)
-        {
-            try
-            {
-                change();
-            }
-            catch (Exception ex)
-            {
-                ShowInfoBar("改不了文件夹选项：" + ex.Message);
-                return false;
-            }
-
-            // 顺序有讲究：先让外壳重新读设置，再刷新视图，
-            // 否则 DefView 可能还拿着缓存里的旧选项重新枚举一遍。
-            FolderOptions.NotifyShell();
-            SyncFolderOptionsFromSystem(true);
-
-            // 菜单正好盖在文件区上，收起菜单用户才能立刻看到效果
-            if (SettingsPopup != null) SettingsPopup.IsOpen = false;
-            return true;
-        }
-
-        private void AnnounceFolderOption(string message)
-        {
-            string extra = !FolderOptions.ShowHiddenFiles && FolderOptions.ShowSystemFiles
-                ? "（系统文件要打开「显示隐藏文件」才看得到）"
-                : string.Empty;
-
-            SetStatusDetail(message + extra);
-        }
-
-        /// <summary>
-        /// 从系统读一次三项设置，变了才更新勾选并刷新视图。
+        /// 从系统读一次三项设置，变了才刷新视图（只读注册表，不写）。
         ///
-        /// 两个触发点：本程序自己改完（forceRefreshViews=true），以及窗口重新激活
-        /// （用户去系统「文件夹选项」里改完回来）。后者最有用 —— 系统对话框是模态的，
-        /// 关闭后本窗口拿回焦点，这时同步一次就不会出现"两处显示不一致"。
+        /// 触发点：窗口重新激活 —— 用户去系统「文件夹选项」里改完回来。
+        /// 系统对话框是模态的，关闭后本窗口拿回焦点，这时同步一次就不会出现"两处显示不一致"。
         /// </summary>
         private void SyncFolderOptionsFromSystem(bool forceRefreshViews)
         {
@@ -4737,8 +4612,6 @@ namespace NanoExplorer
 
             if (!changed && !forceRefreshViews) return;
 
-            RefreshFolderOptionChecks();
-
             foreach (TabModel tab in _tabs)
             {
                 if (tab == null || tab.Host == null) continue;
@@ -4749,27 +4622,6 @@ namespace NanoExplorer
                 }
                 catch (Exception) { }
             }
-        }
-
-        private void RefreshFolderOptionChecks()
-        {
-            if (HiddenFilesCheck == null) return;
-
-            try
-            {
-                HiddenFilesCheck.Text = FolderOptions.ShowHiddenFiles ? "✓" : string.Empty;
-                SystemFilesCheck.Text = FolderOptions.ShowSystemFiles ? "✓" : string.Empty;
-                ExtensionsCheck.Text = FolderOptions.ShowFileExtensions ? "✓" : string.Empty;
-
-                if (FolderOptionsHintText != null)
-                {
-                    FolderOptionsHintText.Text =
-                        !FolderOptions.ShowHiddenFiles && FolderOptions.ShowSystemFiles
-                            ? "「显示系统文件」要配合「显示隐藏文件」才看得到效果"
-                            : "Windows 全局设置，资源管理器同样生效";
-                }
-            }
-            catch (Exception) { }
         }
 
         private void OnWindowActivated(object sender, EventArgs e)
@@ -4831,12 +4683,7 @@ namespace NanoExplorer
 
         private void RefreshSettingsMenu()
         {
-            if (TakeoverCheck == null) return;
-
-            TakeoverStatus status = ShellIntegration.GetStatus();
-
-            TakeoverCheck.Text = status == TakeoverStatus.NotInstalled ? string.Empty : "✓";
-            TakeoverStatusText.Text = DescribeStatus(status);
+            if (ExplorerTakeoverCheck == null) return;
 
             ExplorerTakeoverCheck.Text = _settings.ShouldTakeOverExplorerWindows ? "✓" : string.Empty;
             ExplorerTakeoverStatusText.Text = _settings.ShouldTakeOverExplorerWindows
@@ -4853,7 +4700,7 @@ namespace NanoExplorer
                 ? (_tray != null && _tray.IsVisible ? "正在后台运行：Win+E 也会接管" : "关闭窗口后程序继续在后台待命")
                 : "关闭窗口即退出，接管随之失效";
 
-            AutoStartCheck.Text = ShellIntegration.IsAutoStartEnabled ? "✓" : string.Empty;
+            AutoStartCheck.Text = AutoStartManager.IsEnabled ? "✓" : string.Empty;
 
             LoggingCheck.Text = _settings.ShouldLog ? "✓" : string.Empty;
             LoggingStatusText.Text = _settings.ShouldLog
@@ -4861,25 +4708,9 @@ namespace NanoExplorer
                 : "已关闭（默认）：不写日志文件，排查问题时再打开";
 
             NavPaneCheck.Text = _navPaneVisible ? "✓" : string.Empty;
-            RefreshFolderOptionChecks();
             VersionText.Text = "NanoExplorer " + typeof(MainWindow).Assembly.GetName().Version.ToString(3);
 
             UpdateFontOptionButtons();
-        }
-
-        private static string DescribeStatus(TakeoverStatus status)
-        {
-            switch (status)
-            {
-                case TakeoverStatus.Active:
-                    return "已接管：文件夹、驱动器、“此电脑”";
-                case TakeoverStatus.StalePath:
-                    return "接管路径已失效（程序被移动过），点一下可修复";
-                case TakeoverStatus.Partial:
-                    return "仅部分接管，点一下可修复";
-                default:
-                    return "当前使用系统默认打开方式";
-            }
         }
 
         #endregion

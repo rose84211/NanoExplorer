@@ -38,18 +38,23 @@ namespace NanoExplorerSetup
     }
 
     /// <summary>
-    /// 系统接管 + 开机启动的注册/还原，直接在安装器进程内完成。
+    /// 清理旧版本（≤0.9.38）留下的注册表项。
     ///
-    /// 0.9.38 起安装器不再隐藏拉起 `NanoExplorer.exe /register /autostart` 子进程：
-    /// 未签名的安装器 + 隐藏子进程 + 写文件夹接管键，会被 360「进程防护」按木马行为拦截。
-    /// 这里的写入规则与主程序 Services/ShellIntegration.cs 完全一致（同三个根键、同一个动词名、
-    /// 同一份 shell-backup.json 备份格式），主程序启动后照常识别、自愈和还原。
+    /// 0.9.39 起安装器完全不写注册表：文件夹默认打开方式不再接管（双击文件夹仍用系统资源管理器）、
+    /// 开机启动改用启动文件夹快捷方式、卸载入口改成开始菜单快捷方式。
+    /// 这里只做"收尾"，且只在旧版真有残留时才动注册表：
+    ///   1. 按旧版留下的 shell-backup.json 还原三个 shell 根键的默认值，删掉 NanoExplorerOpen 动词；
+    ///   2. 删除旧版开机启动 Run 值；
+    ///   3. 删除旧版「设置 → 应用」里的卸载登记；
+    ///   4. 有旧计划任务时顺手清掉（先查缓存，没有就不调 schtasks.exe）。
+    /// 全是删除/还原旧值，不创建任何新键值；新安装调用它是空操作。
     /// </summary>
     internal static class SetupShellIntegration
     {
         private const string VerbName = "NanoExplorerOpen";
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "NanoExplorer";
+        private const string UninstallKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\NanoExplorer";
         private const string BackupFileName = "shell-backup.json";
 
         private const string LogonTaskName = "NanoExplorer";
@@ -62,89 +67,19 @@ namespace NanoExplorerSetup
             @"Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell"
         };
 
-        /// <summary>注册系统接管 + 开机启动，全部在当前进程内写注册表。</summary>
-        public static bool Register(string targetDir, string exePath, bool autoStart, out string warning)
+        /// <summary>清掉旧版写过的所有注册表项（接管键 / Run / 卸载登记 / 旧计划任务）。</summary>
+        public static void CleanupLegacy(string targetDir)
         {
-            warning = null;
-            if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath))
-            {
-                warning = "找不到程序文件，系统打开方式未注册";
-                return false;
-            }
-
-            bool ok = true;
-
-            try
-            {
-                string backupPath = Path.Combine(targetDir, BackupFileName);
-                SetupShellBackup backup = LoadBackup(backupPath);
-                if (backup == null)
-                {
-                    // 第一次接管：把三个根键的原始默认值备份下来，还原时按备份恢复
-                    backup = new SetupShellBackup
-                    {
-                        ExePath = exePath,
-                        CreatedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
-                        Entries = new List<SetupShellBackupEntry>()
-                    };
-                    foreach (string root in TargetRoots) backup.Entries.Add(CaptureEntry(root));
-                }
-                else
-                {
-                    // 已有备份（升级或迁移过来的）：保留原始默认值，只更新 exe 路径
-                    backup.ExePath = exePath;
-                }
-                SaveBackup(backupPath, backup);
-            }
+            try { RestoreShell(targetDir); }
             catch (Exception) { }
 
-            foreach (string root in TargetRoots)
-            {
-                try
-                {
-                    using (RegistryKey baseKey = OpenBaseKey())
-                    {
-                        using (RegistryKey key = baseKey.CreateSubKey(root))
-                        {
-                            if (key == null) throw new InvalidOperationException("无法打开 " + root);
-                            key.SetValue(string.Empty, VerbName, RegistryValueKind.String);
-                            using (RegistryKey verb = key.CreateSubKey(VerbName))
-                            {
-                                if (verb == null) throw new InvalidOperationException("无法创建 " + VerbName);
-                                verb.SetValue(string.Empty, "在 NanoExplorer 中打开", RegistryValueKind.String);
-                                verb.SetValue("Icon", exePath + ",0", RegistryValueKind.String);
-                                using (RegistryKey command = verb.CreateSubKey("command"))
-                                {
-                                    if (command == null) throw new InvalidOperationException("无法创建 command");
-                                    command.SetValue(string.Empty, "\"" + exePath + "\" \"%1\"", RegistryValueKind.String);
-                                }
-                            }
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    ok = false;
-                    warning = "注册系统打开方式未完全成功（" + ex.Message + "），装好后可在程序右上角设置菜单里重试";
-                }
-            }
-
-            try
-            {
-                SetAutoStart(exePath, autoStart);
-            }
-            catch (Exception ex)
-            {
-                ok = false;
-                warning = "设置开机启动失败（" + ex.Message + "），可稍后在程序设置菜单里重试";
-            }
-
+            DeleteRunValue();
+            DeleteUninstallKey();
             CleanupLegacyTasks();
-            return ok;
         }
 
-        /// <summary>把系统接管还原为默认值，并清掉开机启动项（用于安装器自身的卸载流程）。</summary>
-        public static void Restore(string targetDir)
+        /// <summary>按旧版备份还原三个 shell 根键，并删掉旧版动词子键与备份文件。</summary>
+        private static void RestoreShell(string targetDir)
         {
             string backupPath = Path.Combine(targetDir, BackupFileName);
             SetupShellBackup backup = LoadBackup(backupPath);
@@ -164,9 +99,11 @@ namespace NanoExplorerSetup
                         {
                             if (key == null) continue;
 
+                            // 1) 删掉旧版动词子键
                             try { key.DeleteSubKeyTree(VerbName, false); }
                             catch (Exception) { }
 
+                            // 2) 把默认动词改回旧版接管前的值
                             if (entry != null)
                             {
                                 if (entry.DefaultValueSet)
@@ -180,6 +117,7 @@ namespace NanoExplorerSetup
                                 key.DeleteValue(string.Empty, false);
                             }
 
+                            // 3) 这个根键原本不存在、现在也空了，就一并清掉，不留空壳
                             bool empty = key.SubKeyCount == 0 && key.ValueCount == 0;
                             key.Close();
                             if (entry != null && !entry.KeyExisted && empty) DeleteRootIfEmpty(baseKey, root);
@@ -191,24 +129,6 @@ namespace NanoExplorerSetup
 
             try { if (File.Exists(backupPath)) File.Delete(backupPath); }
             catch (Exception) { }
-
-            DeleteRunValue();
-            CleanupLegacyTasks();
-        }
-
-        private static void SetAutoStart(string exePath, bool enable)
-        {
-            if (!enable)
-            {
-                DeleteRunValue();
-                return;
-            }
-
-            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RunKeyPath))
-            {
-                if (key == null) throw new InvalidOperationException("无法打开 Run 键");
-                key.SetValue(RunValueName, "\"" + exePath + "\"", RegistryValueKind.String);
-            }
         }
 
         private static void DeleteRunValue()
@@ -220,6 +140,12 @@ namespace NanoExplorerSetup
                     if (key != null) key.DeleteValue(RunValueName, false);
                 }
             }
+            catch (Exception) { }
+        }
+
+        private static void DeleteUninstallKey()
+        {
+            try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKeyPath, false); }
             catch (Exception) { }
         }
 
@@ -246,25 +172,6 @@ namespace NanoExplorerSetup
             catch (Exception) { }
         }
 
-        private static SetupShellBackupEntry CaptureEntry(string root)
-        {
-            var entry = new SetupShellBackupEntry { KeyPath = root };
-            try
-            {
-                using (RegistryKey baseKey = OpenBaseKey())
-                using (RegistryKey key = baseKey.OpenSubKey(root, false))
-                {
-                    entry.KeyExisted = key != null;
-                    if (key == null) return entry;
-                    object value = key.GetValue(string.Empty);
-                    entry.DefaultValueSet = value != null;
-                    entry.DefaultValue = value == null ? null : Convert.ToString(value);
-                }
-            }
-            catch (Exception) { }
-            return entry;
-        }
-
         private static SetupShellBackup LoadBackup(string backupPath)
         {
             try
@@ -282,26 +189,7 @@ namespace NanoExplorerSetup
             }
         }
 
-        private static void SaveBackup(string backupPath, SetupShellBackup backup)
-        {
-            if (backup == null) return;
-            try
-            {
-                string temp = backupPath + ".tmp";
-                using (var stream = File.Create(temp))
-                {
-                    var serializer = new DataContractJsonSerializer(typeof(SetupShellBackup));
-                    serializer.WriteObject(stream, backup);
-                }
-                if (File.Exists(backupPath)) File.Delete(backupPath);
-                File.Move(temp, backupPath);
-            }
-            catch (Exception) { }
-        }
-
-        /// <summary>
-        /// 清掉 ≤0.9.17 留下的旧计划任务。先查任务计划缓存，本机没有旧任务就不起 schtasks.exe。
-        /// </summary>
+        /// <summary>清掉 ≤0.9.17 留下的旧计划任务。先查任务计划缓存，本机没有旧任务就不起 schtasks.exe。</summary>
         private static void CleanupLegacyTasks()
         {
             foreach (string name in new[] { LogonTaskName, LegacyElevatedTaskName })

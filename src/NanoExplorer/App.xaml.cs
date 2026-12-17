@@ -122,17 +122,13 @@ namespace NanoExplorer
             // 这里起一个心跳探针量最长停顿，报"启动慢"时能直接看到是不是被它吃掉了。
             StartupClock.WatchStartupStalls(6);
 
-            // 程序被移动过之后，注册表里的旧路径会失效，这里静默修好。
+            // 0.9.39 起完全不写注册表：以前这里有"接管健康检查"（注册表路径失效就重写接管键），
+            // 现在文件夹默认打开方式不再接管。开机启动是启动文件夹快捷方式，程序被移动后
+            // 在后台检查一次、只重写那个 .lnk 文件（见 AutoStartManager.EnsureHealthy）。
             if (!options.SafeMode)
             {
-                Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    if (ShellIntegration.IsInstalled || ShellIntegration.HasBackup)
-                    {
-                        bool healthy = ShellIntegration.EnsureHealthy();
-                        LogInfo("接管健康检查: " + ShellIntegration.GetStatus() + " healthy=" + healthy);
-                    }
-                }), DispatcherPriority.ApplicationIdle);
+                Dispatcher.BeginInvoke(new Action(() => AutoStartManager.EnsureHealthy()),
+                    DispatcherPriority.ApplicationIdle);
             }
         }
 
@@ -253,57 +249,46 @@ namespace NanoExplorer
 
         private void RunMaintenanceCommand(CommandLineOptions options)
         {
-            string message;
+            // 这些命令供安装 / 卸载脚本调用，只通过退出码反馈结果（0 成功、1 失败），
+            // 不弹窗——后台或自动化调用时没有人去点「确定」。
+            string message = null;
             bool ok = true;
 
-            // 文件夹 / 盘符 / 此电脑的打开方式（安装器、install.cmd 调用）
-            if (options.Register || options.Unregister)
+            // 0.9.39 起程序不写注册表：/register 不再接管文件夹（保留参数只为兼容老脚本）。
+            if (options.Register)
             {
-                if (options.Unregister)
-                {
-                    ok = ShellIntegration.Uninstall(out message);
-                    ShellIntegration.SetAutoStart(false);
-
-                    // 顺手清掉老版本留下的计划任务（开机启动 + 提权通道），卸载后不留尾巴。
-                    ShellIntegration.RemoveLegacyElevationTasks();
-                }
-                else
-                {
-                    ok = ShellIntegration.Install(out message);
-
-                    // 从 ≤0.9.17 升级上来时，旧的两个计划任务还指着本程序：开机启动那个
-                    // 会以管理员拉起、提权那个已经没人调用。这里（安装/卸载这种一次性路径）
-                    // 顺手清掉；日常启动不做这件事，免得每次开机都多起一个 schtasks 进程。
-                    ShellIntegration.RemoveLegacyElevationTasks();
-                }
-
+                message = "当前版本不写注册表，不接管文件夹打开方式，无需注册";
                 LogInfo("命令行维护: " + message);
-
-                if (!ok)
-                {
-                    MessageBox.Show(message, "NanoExplorer", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
-                else if (DiagnosticsEnabled)
-                {
-                    LogInfo("命令行维护完成: " + message + " 当前状态=" + ShellIntegration.GetStatus());
-                }
             }
 
-            // 开机启动项（安装器、install.cmd 调用）。
-            // 0.9.37 起可以和 /register 写在同一条命令行里（/register /autostart），
-            // 安装器只需要起一个隐藏子进程，不再连着起两个。
+            // /unregister：清掉旧版本写过的注册表接管项（还原文件夹默认打开方式、删旧 Run 值、
+            // 旧卸载登记、旧计划任务），并移除开机启动快捷方式。新安装的版本调用它是空操作。
+            if (options.Unregister)
+            {
+                string cleanupMessage;
+                ok = LegacyRegistryCleanup.CleanAll(out cleanupMessage);
+                AutoStartManager.SetEnabled(false, out string unused);
+
+                message = ok
+                    ? "已清理旧版注册表接管项并还原系统默认"
+                    : "清理旧版注册表接管项时出现问题：" + cleanupMessage;
+
+                LogInfo("命令行维护: " + message);
+            }
+
+            // 开机启动：启动文件夹里的快捷方式（文件操作，不写 Run 注册表）。
             if (options.AutoStart || options.AutoStartOff)
             {
                 bool enable = options.AutoStart;
-                bool autoOk = ShellIntegration.SetAutoStart(enable);
-                string autoMessage = enable ? "已写入开机启动项" : "已移除开机启动项";
+                string autoError;
+                bool autoOk = AutoStartManager.SetEnabled(enable, out autoError);
+                message = enable ? "已设置开机启动（启动文件夹快捷方式）" : "已取消开机启动";
 
-                LogInfo("命令行维护: " + autoMessage + " 结果=" + autoOk);
+                LogInfo("命令行维护: " + message + " 结果=" + autoOk +
+                        (string.IsNullOrEmpty(autoError) ? string.Empty : " " + autoError));
                 if (!autoOk)
                 {
                     ok = false;
-                    MessageBox.Show(autoMessage + "失败（可以直接在程序里用 ⚙ 菜单重试）",
-                        "NanoExplorer", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
             }
 

@@ -5,7 +5,6 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
-using Microsoft.Win32;
 
 namespace NanoExplorer.Services
 {
@@ -19,7 +18,6 @@ namespace NanoExplorer.Services
     internal static class UninstallService
     {
         private const string SettingsFileName = "settings.json";
-        private const string UninstallKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\NanoExplorer";
 
         private const int MoveFileReplaceExisting = 0x1;
         private const int MoveFileDelayUntilReboot = 0x4;
@@ -78,29 +76,26 @@ namespace NanoExplorer.Services
 
             KillOtherInstances(warnings);
 
-            // 1) 还原系统打开方式，并移除开机启动项与旧版计划任务
+            // 1) 清理旧版（≤0.9.38）注册表残留：还原文件夹默认打开方式、删旧 Run 值/卸载登记/旧计划任务。
+            //    0.9.39 起本程序自己不写任何注册表，新装的版本这里都是空操作。
             try
             {
                 string message;
-                if (!ShellIntegration.Uninstall(out message) && !string.IsNullOrEmpty(message))
+                if (!LegacyRegistryCleanup.CleanAll(out message) && !string.IsNullOrEmpty(message))
                     warnings.Add(message);
-                ShellIntegration.SetAutoStart(false);
-                ShellIntegration.RemoveLegacyElevationTasks();
             }
             catch (Exception ex)
             {
-                warnings.Add("还原系统默认打开方式失败：" + ex.Message);
+                warnings.Add("清理旧版注册表项失败：" + ex.Message);
             }
 
-            // 2) 快捷方式
-            RemoveShortcut(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), warnings);
-            RemoveShortcut(Environment.GetFolderPath(Environment.SpecialFolder.Programs), warnings);
+            // 2) 快捷方式：桌面、开始菜单、启动文件夹（开机启动）、开始菜单里的卸载入口
+            RemoveShortcut(ShortcutHelper.DesktopShortcutPath, warnings);
+            RemoveShortcut(ShortcutHelper.StartMenuShortcutPath, warnings);
+            RemoveShortcut(ShortcutHelper.StartupShortcutPath, warnings);
+            RemoveShortcut(ShortcutHelper.UninstallShortcutPath, warnings);
 
-            // 3) 卸载登记
-            try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKeyPath, false); }
-            catch (Exception) { }
-
-            // 4) 程序文件与安装目录里的配置 / 日志
+            // 3) 程序文件与安装目录里的配置 / 日志
             string settingsPath = Path.Combine(target, SettingsFileName);
             try
             {
@@ -237,12 +232,11 @@ namespace NanoExplorer.Services
             warnings.Add("仍有正在运行的 NanoExplorer 无法结束，部分文件可能删不掉，请退出后重试或重启后再删");
         }
 
-        private static void RemoveShortcut(string folder, List<string> warnings)
+        private static void RemoveShortcut(string path, List<string> warnings)
         {
-            if (string.IsNullOrEmpty(folder)) return;
+            if (string.IsNullOrEmpty(path)) return;
             try
             {
-                string path = Path.Combine(folder, "NanoExplorer.lnk");
                 if (File.Exists(path)) File.Delete(path);
             }
             catch (Exception ex)

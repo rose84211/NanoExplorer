@@ -45,17 +45,6 @@ namespace NanoExplorer.Models
         [DataMember(Name = "windowMaximized")]
         public bool WindowMaximized { get; set; }
 
-        /// <summary>是否已把"双击文件夹"的默认动作接到本程序。</summary>
-        [DataMember(Name = "takeoverEnabled")]
-        public bool TakeoverEnabled { get; set; }
-
-        /// <summary>首次运行的接管引导是否已经问过（问过就不再弹，避免每次启动都打扰）。</summary>
-        [DataMember(Name = "takeoverPromptAnswered")]
-        public bool TakeoverPromptAnswered { get; set; }
-
-        [DataMember(Name = "startWithWindows")]
-        public bool StartWithWindows { get; set; }
-
         /// <summary>左侧导航窗格是否展开。可空：老配置里没有这个字段，按展开处理。</summary>
         [DataMember(Name = "showNavPane")]
         public bool? ShowNavPane { get; set; }

@@ -357,7 +357,7 @@
                     <Button x:Name="ThemeButton" Style="{StaticResource ToolButton}" Content="☾"
                             Click="ToggleTheme_Click" ToolTip="切换明暗主题" />
                     <Button x:Name="SettingsButton" Style="{StaticResource ToolButton}" Content="⚙"
-                            Click="SettingsButton_Click" ToolTip="接管与设置" />
+                            Click="SettingsButton_Click" ToolTip="设置" />
 
                     <Popup x:Name="SettingsPopup" AllowsTransparency="True" StaysOpen="False"
                            PlacementTarget="{Binding ElementName=SettingsButton}"
@@ -420,48 +420,9 @@
 
                                     <TextBlock Text="文件显示" Style="{StaticResource MenuSectionText}" />
 
-                                    <Button Style="{StaticResource MenuItemButton}" Click="ToggleShowHidden_Click">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="显示隐藏文件" VerticalAlignment="Center" />
-                                            <TextBlock x:Name="HiddenFilesCheck" Grid.Column="1" VerticalAlignment="Center"
-                                                       FontSize="{DynamicResource FontSizeLg}" Margin="8,0,0,0"
-                                                       Foreground="{DynamicResource AccentBrush}" />
-                                        </Grid>
-                                    </Button>
-
-                                    <Button Style="{StaticResource MenuItemButton}" Click="ToggleShowSystemFiles_Click">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="显示系统文件" VerticalAlignment="Center" />
-                                            <TextBlock x:Name="SystemFilesCheck" Grid.Column="1" VerticalAlignment="Center"
-                                                       FontSize="{DynamicResource FontSizeLg}" Margin="8,0,0,0"
-                                                       Foreground="{DynamicResource AccentBrush}" />
-                                        </Grid>
-                                    </Button>
-
-                                    <Button Style="{StaticResource MenuItemButton}" Click="ToggleShowExtensions_Click">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="显示文件扩展名" VerticalAlignment="Center" />
-                                            <TextBlock x:Name="ExtensionsCheck" Grid.Column="1" VerticalAlignment="Center"
-                                                       FontSize="{DynamicResource FontSizeLg}" Margin="8,0,0,0"
-                                                       Foreground="{DynamicResource AccentBrush}" />
-                                        </Grid>
-                                    </Button>
-
-                                    <TextBlock x:Name="FolderOptionsHintText" Style="{StaticResource MenuHintText}"
-                                               Text="Windows 全局设置，资源管理器同样生效"
-                                               Margin="10,2,10,6" TextWrapping="Wrap" />
+                                    <TextBlock Style="{StaticResource MenuHintText}"
+                                               Text="显示隐藏文件、扩展名等由系统「文件夹选项」管理；本程序只读取，不写注册表"
+                                               Margin="10,0,10,6" TextWrapping="Wrap" />
 
                                     <Button Style="{StaticResource MenuItemButton}" Click="OpenFolderOptions_Click">
                                         <TextBlock Text="打开系统「文件夹选项」…" />
@@ -469,23 +430,7 @@
 
                                     <Border Height="1" Background="{DynamicResource BorderSoft}" Margin="8,2,8,6" />
 
-                                    <TextBlock Text="系统接管" Style="{StaticResource MenuSectionText}" />
-
-                                    <Button Style="{StaticResource MenuItemButton}" Click="ToggleTakeover_Click">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="接管文件夹双击" VerticalAlignment="Center" />
-                                            <TextBlock x:Name="TakeoverCheck" Grid.Column="1" VerticalAlignment="Center"
-                                                       FontSize="{DynamicResource FontSizeLg}" Margin="8,0,0,0"
-                                                       Foreground="{DynamicResource AccentBrush}" />
-                                        </Grid>
-                                    </Button>
-
-                                    <TextBlock x:Name="TakeoverStatusText" Style="{StaticResource MenuHintText}"
-                                               Text="—" Margin="10,0,10,6" />
+                                    <TextBlock Text="窗口与启动" Style="{StaticResource MenuSectionText}" />
 
                                     <Button Style="{StaticResource MenuItemButton}" Click="ToggleExplorerTakeover_Click">
                                         <Grid>
@@ -571,7 +516,7 @@
                                     <Border Height="1" Background="{DynamicResource BorderSoft}" Margin="8,6,8,6" />
 
                                     <Button Style="{StaticResource MenuItemButton}" Click="RestoreDefaults_Click">
-                                        <TextBlock Text="还原为系统默认" />
+                                        <TextBlock Text="清理旧版注册表接管" />
                                     </Button>
                                     <Button Style="{StaticResource MenuItemButton}" Click="OpenConfigFolder_Click">
                                         <TextBlock Text="打开配置目录" />

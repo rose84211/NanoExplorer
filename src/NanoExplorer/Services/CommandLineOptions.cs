@@ -8,11 +8,11 @@ namespace NanoExplorer.Services
     /// 支持：
     ///   NanoExplorer.exe "D:\Work"      打开指定目录
     ///   NanoExplorer.exe "D:\a.txt"     打开文件所在目录
-    ///   /safe                           安全模式：不做任何注册表操作
-    ///   /register                       注册接管后退出（供安装/脚本调用；可与 /autostart、/noautostart 连用）
-    ///   /unregister | /restore          还原系统默认后退出
-    ///   /autostart | /noautostart       写入/移除开机启动项后退出（供安装脚本调用，可与 /register 连用）
-    ///   /uninstall [/silent] [/keepconfig]  卸载本程序（系统「设置 → 应用」卸载项调用）
+    ///   /safe                           安全模式：不启动系统窗口接管钩子等可选功能
+    ///   /register                       空操作（0.9.39 起不写注册表，不接管文件夹打开方式；仅兼容老脚本）
+    ///   /unregister | /restore          清理旧版写过的注册表接管项并退出
+    ///   /autostart | /noautostart       在「启动」文件夹创建/删除快捷方式后退出（不写注册表）
+    ///   /uninstall [/silent] [/keepconfig]  卸载本程序（开始菜单里的卸载快捷方式调用）
     ///   /diag                           自检模式（等同环境变量 NANOEXPLORER_DIAG=1）
     ///   /sw                             强制软件渲染（缺省行为）
     ///   /hw                             强制硬件加速（覆盖配置，用于排查或性能优先）

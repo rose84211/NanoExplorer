@@ -120,12 +120,8 @@ namespace NanoExplorerSetup
             {
                 try
                 {
-                    using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKeyPath, false))
-                    {
-                        if (key == null) return false;
-                        string value = Convert.ToString(key.GetValue(RunValueName));
-                        return !string.IsNullOrEmpty(value);
-                    }
+                    string path = ShortcutHelper.StartupShortcutPath;
+                    return !string.IsNullOrEmpty(path) && File.Exists(path);
                 }
                 catch (Exception)
                 {
@@ -156,17 +152,43 @@ namespace NanoExplorerSetup
             return null;
         }
 
-        /// <summary>已安装目录：优先注册表里的卸载信息，其次当前 exe 所在目录。</summary>
+        /// <summary>
+        /// 已安装目录：旧版（≤0.9.38）的卸载登记 → 桌面/开始菜单/启动快捷方式指向的目录 →
+        /// 默认安装目录 → 当前 exe 所在目录（仅当同目录真有 NanoExplorer.exe）。
+        /// 0.9.39 起不写注册表，新版安装只能靠快捷方式定位。
+        /// </summary>
         public static string GetInstalledDirectory()
         {
             string registered = GetRegisteredInstallDirectory();
             if (registered != null) return registered;
 
+            foreach (string shortcut in new[]
+                     {
+                         ShortcutHelper.DesktopShortcutPath,
+                         ShortcutHelper.StartMenuShortcutPath,
+                         ShortcutHelper.StartupShortcutPath
+                     })
+            {
+                string target;
+                if (!ShortcutHelper.TryGetTarget(shortcut, out target)) continue;
+
+                try
+                {
+                    string dir = Path.GetDirectoryName(target);
+                    if (!string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, ExeName)))
+                        return dir.TrimEnd('\\');
+                }
+                catch (Exception) { }
+            }
+
+            if (File.Exists(Path.Combine(DefaultTargetDirectory, ExeName))) return DefaultTargetDirectory;
+
             try
             {
                 string self = Process.GetCurrentProcess().MainModule.FileName;
                 string dir = Path.GetDirectoryName(self);
-                if (!string.IsNullOrEmpty(dir)) return dir.TrimEnd('\\');
+                if (!string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, ExeName)))
+                    return dir.TrimEnd('\\');
             }
             catch (Exception) { }
 
@@ -279,15 +301,26 @@ namespace NanoExplorerSetup
 
             var warnings = new List<string>();
 
-            // 2) 注册系统接管（只写 HKCU：文件夹 / 盘符 / 此电脑）+ 开机启动
-            //    0.9.38 起全部在安装器进程内直接写注册表，不再隐藏拉起 NanoExplorer.exe 子进程：
-            //    未签名的安装器 + 隐藏子进程 + 写文件夹接管键，会被 360「进程防护」按木马行为拦截。
-            report("注册系统接管（文件夹 / 盘符 / 此电脑）并设置开机启动 ...");
-            string initWarning;
-            SetupShellIntegration.Register(target, exePath, autoStart, out initWarning);
-            if (!string.IsNullOrEmpty(initWarning)) warnings.Add(initWarning);
+            // 2) 清理旧版（≤0.9.38）写进注册表的接管项 / Run / 卸载登记。
+            //    0.9.39 起安装器完全不写注册表：新装的版本没有这些键，这一步是空操作。
+            report("清理旧版注册表残留 ...");
+            SetupShellIntegration.CleanupLegacy(target);
 
-            // 4) 快捷方式
+            // 3) 开机启动：启动文件夹里的快捷方式（纯文件操作，不写 Run 注册表）
+            report(autoStart ? "设置开机启动 ..." : "移除开机启动 ...");
+            if (autoStart)
+            {
+                string autoError;
+                if (!ShortcutHelper.Create(ShortcutHelper.StartupShortcutPath, exePath, target,
+                        "NanoExplorer 多标签文件管理器", out autoError))
+                    warnings.Add("设置开机启动失败（可能被安全软件拦截开机启动项）：" + autoError);
+            }
+            else
+            {
+                ShortcutHelper.Remove(ShortcutHelper.StartupShortcutPath);
+            }
+
+            // 4) 快捷方式：桌面、开始菜单、开始菜单里的卸载入口
             if (manageShortcuts)
             {
                 report("创建快捷方式 ...");
@@ -308,18 +341,17 @@ namespace NanoExplorerSetup
                     if (!ShortcutHelper.Create(ShortcutHelper.StartMenuShortcutPath, exePath, target,
                             "NanoExplorer 多标签文件管理器", out err))
                         warnings.Add("创建开始菜单快捷方式失败：" + err);
+
+                    if (!ShortcutHelper.Create(ShortcutHelper.UninstallShortcutPath, exePath, "/uninstall", target,
+                            "卸载 NanoExplorer", out err))
+                        warnings.Add("创建卸载快捷方式失败：" + err);
                 }
                 else
                 {
                     ShortcutHelper.Remove(ShortcutHelper.StartMenuShortcutPath);
+                    ShortcutHelper.Remove(ShortcutHelper.UninstallShortcutPath);
                 }
             }
-
-            // 5) 控制面板「程序和功能」里的卸载信息
-            report("写入卸载信息 ...");
-            string regWarning;
-            WriteUninstallEntry(target, exePath, out regWarning);
-            if (!string.IsNullOrEmpty(regWarning)) warnings.Add(regWarning);
 
             // 6) 启动
             if (launch)
@@ -378,16 +410,14 @@ namespace NanoExplorerSetup
                 return new SetupResult { Success = false, Error = killError };
             }
 
-            report("还原系统默认打开方式 ...");
-            SetupShellIntegration.Restore(target);
+            report("清理旧版注册表残留 ...");
+            SetupShellIntegration.CleanupLegacy(target);
 
             report("删除快捷方式 ...");
             ShortcutHelper.Remove(ShortcutHelper.DesktopShortcutPath);
             ShortcutHelper.Remove(ShortcutHelper.StartMenuShortcutPath);
-
-            report("清理卸载信息 ...");
-            try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKeyPath, false); }
-            catch (Exception) { }
+            ShortcutHelper.Remove(ShortcutHelper.StartupShortcutPath);
+            ShortcutHelper.Remove(ShortcutHelper.UninstallShortcutPath);
 
             report("删除程序文件 ...");
             string selfPath = Process.GetCurrentProcess().MainModule.FileName;
@@ -633,45 +663,6 @@ namespace NanoExplorerSetup
             }
         }
 
-        private static void WriteUninstallEntry(string target, string exePath, out string warning)
-        {
-            warning = null;
-            try
-            {
-                long sizeKb = 0;
-                try
-                {
-                    foreach (string f in Directory.GetFiles(target))
-                        sizeKb += new FileInfo(f).Length;
-                    sizeKb = sizeKb / 1024;
-                }
-                catch (Exception) { }
-
-                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(UninstallKeyPath))
-                {
-                    if (key == null)
-                    {
-                        warning = "无法写入卸载信息（注册表不可写）";
-                        return;
-                    }
-                    key.SetValue("DisplayName", ProductName, RegistryValueKind.String);
-                    key.SetValue("DisplayVersion", Version, RegistryValueKind.String);
-                    key.SetValue("Publisher", ProductName, RegistryValueKind.String);
-                    key.SetValue("DisplayIcon", exePath, RegistryValueKind.String);
-                    key.SetValue("InstallLocation", target, RegistryValueKind.String);
-                    key.SetValue("UninstallString", "\"" + exePath + "\" /uninstall", RegistryValueKind.String);
-                    key.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"), RegistryValueKind.String);
-                    key.SetValue("NoModify", 1, RegistryValueKind.DWord);
-                    key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
-                    key.SetValue("EstimatedSize", (int)Math.Min(int.MaxValue, sizeKb), RegistryValueKind.DWord);
-                }
-            }
-            catch (Exception ex)
-            {
-                warning = "写入卸载信息失败：" + ex.Message;
-            }
-        }
-
         /// <summary>
         /// 正在运行的 exe 删不掉，但可在同一磁盘卷内改名：先试 %TEMP%，跨盘时退到安装目录的同级目录。
         /// 成功后再尽量登记重启后删除（普通权限通常排不上，失败就留在临时位置）。
@@ -769,7 +760,35 @@ namespace NanoExplorerSetup
             }
         }
 
+        /// <summary>启动文件夹里的快捷方式 —— 开机启动就靠它（纯文件，不写 Run 注册表）。</summary>
+        public static string StartupShortcutPath
+        {
+            get
+            {
+                string dir = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+                return string.IsNullOrEmpty(dir) ? null : Path.Combine(dir, ShortcutName);
+            }
+        }
+
+        /// <summary>开始菜单里的卸载入口，代替旧版写入「设置 → 应用」的卸载登记。</summary>
+        public static string UninstallShortcutPath
+        {
+            get
+            {
+                string dir = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+                return string.IsNullOrEmpty(dir) ? null : Path.Combine(dir, UninstallShortcutName);
+            }
+        }
+
+        private const string UninstallShortcutName = "卸载 NanoExplorer.lnk";
+
         public static bool Create(string shortcutPath, string targetExe, string workingDir,
+            string description, out string error)
+        {
+            return Create(shortcutPath, targetExe, null, workingDir, description, out error);
+        }
+
+        public static bool Create(string shortcutPath, string targetExe, string arguments, string workingDir,
             string description, out string error)
         {
             error = null;
@@ -795,6 +814,7 @@ namespace NanoExplorerSetup
 
                 link = (IShellLinkW)new ShellLinkCoClass();
                 link.SetPath(targetExe);
+                if (!string.IsNullOrEmpty(arguments)) link.SetArguments(arguments);
                 link.SetWorkingDirectory(workingDir);
                 link.SetIconLocation(targetExe, 0);
                 link.SetDescription(description);
@@ -805,6 +825,36 @@ namespace NanoExplorerSetup
             catch (Exception ex)
             {
                 error = ex.Message;
+                return false;
+            }
+            finally
+            {
+                if (link != null) { try { Marshal.FinalReleaseComObject(link); } catch (Exception) { } }
+            }
+        }
+
+        /// <summary>读出已有快捷方式指向的 exe（0.9.39 起靠它定位已安装目录）。</summary>
+        public static bool TryGetTarget(string shortcutPath, out string targetPath)
+        {
+            targetPath = null;
+            if (string.IsNullOrEmpty(shortcutPath) || !File.Exists(shortcutPath)) return false;
+
+            IShellLinkW link = null;
+            try
+            {
+                link = (IShellLinkW)new ShellLinkCoClass();
+                ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Load(shortcutPath, 0);
+
+                var buffer = new StringBuilder(1024);
+                link.GetPath(buffer, buffer.Capacity, IntPtr.Zero, 0);
+
+                string value = buffer.ToString();
+                if (string.IsNullOrEmpty(value)) return false;
+                targetPath = value;
+                return true;
+            }
+            catch (Exception)
+            {
                 return false;
             }
             finally
