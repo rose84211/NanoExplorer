@@ -362,12 +362,13 @@ namespace NanoExplorer
             App.Diag("步骤7 双击空白: 前=" + beforeTitle + " 后=" + tab.Title +
                      " path=" + tab.ParsingName);
 
-            ThemeManager.Toggle();
+            ThemeKind savedTheme = ThemeManager.Current;
+            ThemeManager.Apply(savedTheme == ThemeKind.Dark ? ThemeKind.Light : ThemeKind.Dark);
             await Task.Delay(1200);
             App.Diag("步骤8 主题: " + ThemeManager.Current + " | " +
                      CaptureShot(shotDir, "shot-4-dark.png"));
 
-            ThemeManager.Toggle();
+            ThemeManager.Apply(savedTheme);
             await Task.Delay(600);
 
             // 虚拟位置（此电脑）：走自绘视图，盘符要带容量条
@@ -742,7 +743,7 @@ namespace NanoExplorer
         {
             var tab = new TabModel();
             tab.Host.DoubleClickBlankToGoUp = _settings.DoubleClickBlankToGoUp;
-            tab.Host.ApplyDarkMode(ThemeManager.Current == ThemeKind.Dark);
+            tab.Host.ApplyTheme(ThemeManager.Current);
 
             // 查看方式与字号在建视图之前交给宿主，第一个目录就直接是用户要的样子
             tab.Host.ViewMode = _viewMode;
@@ -750,6 +751,7 @@ namespace NanoExplorer
 
             tab.Host.Visibility = Visibility.Collapsed;
             tab.Host.StatusTextChanged += Host_StatusTextChanged;
+            tab.Host.PasteCompleted += Host_PasteCompleted;
             tab.PropertyChanged += Tab_PropertyChanged;
             tab.NavigationFailed += Tab_NavigationFailed;
 
@@ -933,6 +935,7 @@ namespace NanoExplorer
             tab.PropertyChanged -= Tab_PropertyChanged;
             tab.NavigationFailed -= Tab_NavigationFailed;
             tab.Host.StatusTextChanged -= Host_StatusTextChanged;
+            tab.Host.PasteCompleted -= Host_PasteCompleted;
 
             ViewHostGrid.Children.Remove(tab.Host);
             // HwndHost 不会因移除出可视化树而自动销毁：不 Dispose 就会泄漏整套
@@ -976,6 +979,7 @@ namespace NanoExplorer
                 tab.PropertyChanged -= Tab_PropertyChanged;
                 tab.NavigationFailed -= Tab_NavigationFailed;
                 tab.Host.StatusTextChanged -= Host_StatusTextChanged;
+                tab.Host.PasteCompleted -= Host_PasteCompleted;
 
                 ViewHostGrid.Children.Remove(tab.Host);
                 try { tab.Host.Dispose(); }
@@ -2236,6 +2240,35 @@ namespace NanoExplorer
             // 用轮询缓存的选择数，避免每次 hover 提示变化都打一次 COM（SelectionCount）。
             if (_lastSelectionCount > 0) return;
             SetStatusDetail(host.StatusText);
+        }
+
+        /// <summary>后台粘贴（复制 / 移动）完成：刷新状态栏与项目数。</summary>
+        private void Host_PasteCompleted(object sender, PasteCompletedEventArgs e)
+        {
+            var host = sender as ShellViewHost;
+            if (host == null) return;
+
+            TabModel tab = null;
+            foreach (TabModel item in _tabs)
+            {
+                if (ReferenceEquals(item.Host, host)) { tab = item; break; }
+            }
+            if (tab == null) return;
+            if (!ReferenceEquals(tab, _activeTab)) return;
+
+            if (e.Success)
+            {
+                SetStatusDetail(e.Move ? "已移动到当前文件夹" : "已粘贴到当前文件夹");
+                ScheduleItemCountRefresh();
+            }
+            else if (e.Canceled)
+            {
+                SetStatusDetail(e.Move ? "已取消移动" : "已取消粘贴");
+            }
+            else
+            {
+                SetStatusDetail("粘贴失败" + (string.IsNullOrEmpty(e.Error) ? "" : "：" + e.Error));
+            }
         }
 
         #endregion
@@ -3679,12 +3712,148 @@ namespace NanoExplorer
                 RefreshThisPcPanel(true);
             }
 
+            // 拔掉 U 盘 / 手机后，停在那台设备上的标签要自己关掉，别留着一个打不开的目录
+            CloseTabsOnRemovedDevices();
+
             _deviceRefreshStage++;
             if (_deviceRefreshStage < DeviceRefreshDelays.Length)
             {
                 int delta = DeviceRefreshDelays[_deviceRefreshStage] - DeviceRefreshDelays[_deviceRefreshStage - 1];
                 _deviceRefreshTimer.Interval = TimeSpan.FromMilliseconds(delta);
                 _deviceRefreshTimer.Start();
+            }
+        }
+
+        /// <summary>
+        /// 拔掉 U 盘 / 手机后，关掉还停在已移除设备上的标签（“相应的文件夹自动关闭”）。
+        /// 盘符类：取路径根（"E://"），不在当前逻辑驱动器列表里即为已拔；
+        /// 便携设备（MTP）：路径是 "::{此电脑}\..." 形式，后台枚举一次外壳里的设备根再比对。
+        /// </summary>
+        private void CloseTabsOnRemovedDevices()
+        {
+            if (_tabs.Count == 0) return;
+
+            var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (DriveInfo drive in DriveInfo.GetDrives())
+                {
+                    try { roots.Add(drive.RootDirectory.FullName); } catch (Exception) { }
+                }
+            }
+            catch (Exception) { }
+
+            var removed = new List<TabModel>();
+            var virtualTabs = new List<TabModel>();
+
+            foreach (TabModel tab in _tabs.ToList())
+            {
+                if (tab.IsCustomView) continue;
+                string path = tab.ParsingName;
+                if (string.IsNullOrEmpty(path)) continue;
+
+                if (IsDriveLetterPath(path))
+                {
+                    string root = null;
+                    try { root = Path.GetPathRoot(path); } catch (Exception) { }
+                    if (!string.IsNullOrEmpty(root) && !roots.Contains(root)) removed.Add(tab);
+                }
+                else if (path.StartsWith(ShellThisPc.ThisPcParsing + "\\", StringComparison.OrdinalIgnoreCase))
+                {
+                    virtualTabs.Add(tab);
+                }
+            }
+
+            CloseRemovedTabs(removed, "驱动器已移除");
+
+            if (virtualTabs.Count > 0)
+            {
+                // 外壳枚举放后台 STA 线程：设备刚拔时命名空间可能响应慢，不能卡住界面
+                int generation = ++_deviceTabCheckGeneration;
+                var thread = new Thread(() =>
+                {
+                    var present = new List<string>();
+                    int hr = NativeMethods.CoInitializeEx(IntPtr.Zero, 0x2);
+                    try
+                    {
+                        foreach (ShellEntry entry in ShellThisPc.EnumerateThisPc())
+                        {
+                            if (!entry.IsFileSystem && !string.IsNullOrEmpty(entry.ParsingName))
+                                present.Add(entry.ParsingName);
+                        }
+                    }
+                    catch (Exception) { }
+                    finally
+                    {
+                        if (hr >= 0) NativeMethods.CoUninitialize();
+                    }
+
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (generation != _deviceTabCheckGeneration) return;
+
+                        var gone = new List<TabModel>();
+                        foreach (TabModel tab in _tabs.ToList())
+                        {
+                            if (tab.IsCustomView) continue;
+                            string path = tab.ParsingName;
+                            if (string.IsNullOrEmpty(path)) continue;
+                            if (!path.StartsWith(ShellThisPc.ThisPcParsing + "\\", StringComparison.OrdinalIgnoreCase)) continue;
+
+                            bool alive = false;
+                            foreach (string device in present)
+                            {
+                                if (path.Equals(device, StringComparison.OrdinalIgnoreCase) ||
+                                    path.StartsWith(device + "\\", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    alive = true;
+                                    break;
+                                }
+                            }
+                            if (!alive) gone.Add(tab);
+                        }
+                        CloseRemovedTabs(gone, "设备已移除");
+                    }));
+                });
+                thread.IsBackground = true;
+                thread.SetApartmentState(ApartmentState.STA);
+                thread.Start();
+            }
+        }
+
+        private int _deviceTabCheckGeneration;
+
+        private static bool IsDriveLetterPath(string path)
+        {
+            return !string.IsNullOrEmpty(path) && path.Length >= 2 && path[1] == ':' &&
+                   ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z'));
+        }
+
+        /// <summary>
+        /// 关掉指定标签；如果所有标签都在被拔掉的设备上，保留当前标签并退回“此电脑”，
+        /// 不因为拔个 U 盘把整个窗口关掉。
+        /// </summary>
+        private void CloseRemovedTabs(List<TabModel> doomed, string reason)
+        {
+            if (doomed == null || doomed.Count == 0) return;
+
+            TabModel keep = null;
+            if (doomed.Count >= _tabs.Count)
+            {
+                keep = _activeTab != null && doomed.Contains(_activeTab) ? _activeTab : doomed[0];
+                doomed.Remove(keep);
+            }
+
+            foreach (TabModel tab in doomed.ToList())
+            {
+                App.Diag(reason + "，关闭标签: " + tab.Title + " (" + tab.ParsingName + ")");
+                CloseTab(tab);
+            }
+
+            if (keep != null)
+            {
+                App.Diag(reason + "，当前标签退回此电脑: " + keep.ParsingName);
+                keep.NavigateTo(ThisPcPath);
             }
         }
 
@@ -3736,16 +3905,31 @@ namespace NanoExplorer
         private void ToggleTheme_Click(object sender, RoutedEventArgs e)
         {
             ThemeManager.Toggle();
+            SaveSettings();
+        }
+
+        /// <summary>设置菜单里的主题按钮：浅色 / 深色 / 护眼绿三选一。</summary>
+        private void ThemeOption_Click(object sender, RoutedEventArgs e)
+        {
+            var button = sender as Button;
+            if (button == null) return;
+
+            ThemeKind kind = ThemeManager.Parse(button.Tag as string);
+            if (kind == ThemeManager.Current) return;
+
+            ThemeManager.Apply(kind);
+            SaveSettings();
         }
 
         private void OnThemeChanged(object sender, EventArgs e)
         {
             UpdateThemeButton();
+            UpdateThemeOptionButtons();
 
-            bool dark = ThemeManager.Current == ThemeKind.Dark;
+            ThemeKind kind = ThemeManager.Current;
             foreach (TabModel tab in _tabs)
             {
-                if (tab.Host != null) tab.Host.ApplyDarkMode(dark);
+                if (tab.Host != null) tab.Host.ApplyTheme(kind);
             }
         }
 
@@ -3753,9 +3937,28 @@ namespace NanoExplorer
         {
             if (ThemeButton == null) return;
 
-            bool dark = ThemeManager.Current == ThemeKind.Dark;
-            ThemeButton.Content = dark ? "☀" : "☾";
-            ThemeButton.ToolTip = dark ? "切换到浅色主题" : "切换到深色主题";
+            ThemeKind current = ThemeManager.Current;
+            ThemeKind next = current == ThemeKind.Light
+                ? ThemeKind.Dark
+                : current == ThemeKind.Dark ? ThemeKind.Green : ThemeKind.Light;
+
+            ThemeButton.Content = current == ThemeKind.Dark ? "☀"
+                : current == ThemeKind.Green ? "◐"
+                : "☾";
+            ThemeButton.ToolTip = "当前主题：" + ThemeName(current) + "（点击切换到" + ThemeName(next) + "）";
+        }
+
+        private static string ThemeName(ThemeKind kind)
+        {
+            return kind == ThemeKind.Dark ? "深色" : kind == ThemeKind.Green ? "护眼绿" : "浅色";
+        }
+
+        private void UpdateThemeOptionButtons()
+        {
+            ThemeKind current = ThemeManager.Current;
+            MarkFontOption(ThemeLightButton, current == ThemeKind.Light);
+            MarkFontOption(ThemeDarkButton, current == ThemeKind.Dark);
+            MarkFontOption(ThemeGreenButton, current == ThemeKind.Green);
         }
 
         #endregion
@@ -3792,22 +3995,32 @@ namespace NanoExplorer
             }
 
             bool done;
+            bool pasteStarted = false;
             if (virtualKey == NativeMethods.VK_C) done = tab.Host.CopySelection();
             else if (virtualKey == NativeMethods.VK_X) done = tab.Host.CutSelection();
-            else done = tab.Host.PasteIntoCurrentFolder();
+            else
+            {
+                if (tab.Host.IsFileOperationRunning)
+                {
+                    SetStatusDetail("正在复制或移动文件，请等待完成…");
+                    return true;
+                }
+                done = tab.Host.PasteIntoCurrentFolder();
+                pasteStarted = done;
+            }
 
             if (done)
             {
                 _clipboardShortcutKey = virtualKey;
                 _clipboardShortcutTick = now;
 
-                // 粘贴这里要区分"复制过来"和"搬过来"，措辞不同用户才知道剪切生效了
+                // 粘贴现在在后台线程拷贝：这里只提示"开始"，完成结果由 Host_PasteCompleted 更新
                 SetStatusDetail(virtualKey == NativeMethods.VK_C
                     ? "已复制到剪贴板"
                     : virtualKey == NativeMethods.VK_X
                         ? "已剪切到剪贴板（粘贴后原文件会被移走）"
-                        : tab.Host.LastPasteWasMove
-                            ? "已移动到当前文件夹"
+                        : pasteStarted
+                            ? (tab.Host.LastPasteWasMove ? "正在移动文件…" : "正在复制文件…")
                             : "已粘贴到当前文件夹");
             }
             else if (!tab.IsCustomView)
@@ -4711,6 +4924,7 @@ namespace NanoExplorer
             VersionText.Text = "NanoExplorer " + typeof(MainWindow).Assembly.GetName().Version.ToString(3);
 
             UpdateFontOptionButtons();
+            UpdateThemeOptionButtons();
         }
 
         #endregion

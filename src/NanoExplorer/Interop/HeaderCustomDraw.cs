@@ -99,17 +99,29 @@ namespace NanoExplorer.Interop
         // 暗色下自己定的两个颜色：和列表底色/浅色文字保持一致
         public const int DarkBackground = 0x00252525;   // COLORREF = 0x00BBGGRR
         public const int DarkText = 0x00E8E8E8;
-        public const int LightText = 0x00303030;
 
         // 表头 NM_CUSTOMDRAW 在鼠标划过列标题时逐帧触发，画刷缓存下来复用，
         // 避免每次 CreateSolidBrush/DeleteObject 反复创建销毁 GDI 对象。
-        private static readonly IntPtr _darkBrush = CreateSolidBrush(DarkBackground);
-        private static readonly IntPtr _lightBrush = CreateSolidBrush(0x00FFFFFF);
+        private static readonly System.Collections.Generic.Dictionary<int, IntPtr> _brushes =
+            new System.Collections.Generic.Dictionary<int, IntPtr>();
+
+        private static IntPtr GetBrush(int color)
+        {
+            IntPtr brush;
+            if (!_brushes.TryGetValue(color, out brush))
+            {
+                brush = CreateSolidBrush(color);
+                _brushes[color] = brush;
+            }
+            return brush;
+        }
 
         /// <summary>
         /// 处理来自列标题的 NM_CUSTOMDRAW。返回 null 表示"没管，走默认"。
+        /// 背景色 / 文字色由调用方按当前主题传入（暗色、护眼绿都需要接管，亮色交给默认绘制）。
         /// </summary>
-        public static bool TryHandle(IntPtr lParam, bool dark, out IntPtr result, out bool handled)
+        public static bool TryHandle(IntPtr lParam, int backgroundColor, int textColor,
+            out IntPtr result, out bool handled)
         {
             result = IntPtr.Zero;
             handled = false;
@@ -141,10 +153,10 @@ namespace NanoExplorer.Interop
 
             // 用缓存画刷（见字段定义），不再逐帧建/销画刷。
             NativeRect rc = cd.rc;
-            FillRect(cd.hdc, ref rc, dark ? _darkBrush : _lightBrush);
+            FillRect(cd.hdc, ref rc, GetBrush(backgroundColor));
 
             SetBkMode(cd.hdc, TRANSPARENT);
-            SetTextColor(cd.hdc, dark ? DarkText : LightText);
+            SetTextColor(cd.hdc, textColor);
 
             var rect = cd.rc;
             rect.Left += 6;

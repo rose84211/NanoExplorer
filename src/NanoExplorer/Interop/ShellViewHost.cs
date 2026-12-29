@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using NanoExplorer.Models;
+using NanoExplorer.Services;
 
 namespace NanoExplorer.Interop
 {
@@ -18,6 +19,15 @@ namespace NanoExplorer.Interop
     /// 优点是不依赖 CLSID_ExplorerBrowser 的 COM 注册，在精简系统上同样可用，
     /// 且自始至终都是系统原生视图（右键菜单、拖放、扩展全部原生）。
     /// </summary>
+    /// <summary>后台粘贴（复制 / 移动）完成后的结果。</summary>
+    public sealed class PasteCompletedEventArgs : EventArgs
+    {
+        public bool Success { get; set; }
+        public bool Move { get; set; }
+        public bool Canceled { get; set; }
+        public string Error { get; set; }
+    }
+
     public sealed class ShellViewHost : HwndHost, IShellBrowser
     {
         private const int S_OK = 0;
@@ -69,6 +79,9 @@ namespace NanoExplorer.Interop
         public bool DoubleClickBlankToGoUp { get; set; } = true;
 
         private bool _darkMode;
+
+        /// <summary>当前主题（亮色 / 深色 / 护眼绿）。_darkMode 只是它派生的"是否深色"。</summary>
+        private ThemeKind _themeKind = ThemeKind.Light;
 
         /// <summary>文件区查看方式（超大图标 / 大图标 / … / 详细信息），全目录统一。</summary>
         private FileViewMode _viewMode = FileViewMode.MediumIcons;
@@ -181,7 +194,7 @@ namespace NanoExplorer.Interop
                 UpdateHeaderVisibility();
 
                 // 切视图模式后列表控件可能被重建，主题 / 字体 / 颜色都要补一遍
-                ApplyDarkMode(_darkMode);
+                ApplyTheme(_themeKind);
                 ApplyListFont();
                 ApplyDarkModeLater();
 
@@ -426,9 +439,11 @@ namespace NanoExplorer.Interop
         /// AllowDarkModeForWindow + DarkMode_Explorer 把取向落到具体窗口上。
         /// 任何一个接口不存在都只是"保持系统默认外观"，绝不抛异常。
         /// </summary>
-        public void ApplyDarkMode(bool dark)
+        public void ApplyTheme(ThemeKind kind)
         {
-            bool changed = _darkMode != dark;
+            bool dark = kind == ThemeKind.Dark;
+            bool changed = _themeKind != kind;
+            _themeKind = kind;
             _darkMode = dark;
 
             try
@@ -531,35 +546,48 @@ namespace NanoExplorer.Interop
         /// </summary>
         private const int DarkListBackground = 0x00272423;   // #232427
         private const int LightListBackground = 0x00FFFFFF;  // #FFFFFF
+        private const int GreenListBackground = 0x00CCEDC7;  // #C7EDCC 豆沙绿
         private const int DarkListForeground = 0x00EDEAE8;   // #E8EAED
         private const int LightListForeground = 0x00000000;
+        private const int GreenListForeground = 0x0024331E;  // #1E3324
+        private const int GreenHeaderBackground = 0x00B9DDB4; // #B4DDB9
 
         private int ListBackground
         {
-            get { return _darkMode ? DarkListBackground : LightListBackground; }
+            get
+            {
+                return _themeKind == ThemeKind.Dark ? DarkListBackground
+                    : _themeKind == ThemeKind.Green ? GreenListBackground
+                    : LightListBackground;
+            }
         }
 
         private int ListForeground
         {
-            get { return _darkMode ? DarkListForeground : LightListForeground; }
+            get
+            {
+                return _themeKind == ThemeKind.Dark ? DarkListForeground
+                    : _themeKind == ThemeKind.Green ? GreenListForeground
+                    : LightListForeground;
+            }
         }
 
         // WM_ERASEBKGND 在 hover / 滚动重绘时高频触发。底色只有明暗两种固定色，
         // 每次都 CreateSolidBrush + DeleteObject 会白白制造大量 GDI 对象、拖慢重绘。
         // 缓存成静态画刷，进程生命周期内复用（句柄由系统随进程回收）。
-        private static IntPtr _darkBgBrush = IntPtr.Zero;
-        private static IntPtr _lightBgBrush = IntPtr.Zero;
+        private static readonly IntPtr[] _bgBrushes = new IntPtr[3];
 
         private IntPtr BackgroundBrush
         {
             get
             {
-                IntPtr brush = _darkMode ? _darkBgBrush : _lightBgBrush;
+                int slot = (int)_themeKind;
+                if (slot < 0 || slot >= _bgBrushes.Length) slot = 0;
+                IntPtr brush = _bgBrushes[slot];
                 if (brush == IntPtr.Zero)
                 {
                     brush = NativeMethods.CreateSolidBrush(ListBackground);
-                    if (_darkMode) _darkBgBrush = brush;
-                    else _lightBgBrush = brush;
+                    _bgBrushes[slot] = brush;
                 }
                 return brush;
             }
@@ -567,7 +595,7 @@ namespace NanoExplorer.Interop
 
         /// <summary>已经上过色的列表窗口 + 当时用的颜色，用来避免重复下发、重复重绘。</summary>
         private IntPtr _themedList = IntPtr.Zero;
-        private bool _themedListDark;
+        private ThemeKind _themedListKind;
 
         /// <summary>
         /// 当前的系统列表窗口（SysListView32）和它所在的 DefView。
@@ -630,7 +658,7 @@ namespace NanoExplorer.Interop
 
             // 同一个列表 + 同一个主题就不重复下发：SetWindowTheme 每次都会触发
             // 整块 WM_THEMECHANGED 重绘，重复调用看起来就是"一直在闪"。
-            if (list == _themedList && _themedListDark == _darkMode) return false;
+            if (list == _themedList && _themedListKind == _themeKind) return false;
 
             try
             {
@@ -645,7 +673,7 @@ namespace NanoExplorer.Interop
             catch (Exception) { }
 
             _themedList = list;
-            _themedListDark = _darkMode;
+            _themedListKind = _themeKind;
             _listHwnd = list;
 
             // 切主题时屏幕上留的还是旧底色，这一次必须真填（见 ViewSubclassProc 的
@@ -1221,7 +1249,7 @@ namespace NanoExplorer.Interop
 
             ResizeView();
             HookViewWindows(viewHwnd);
-            ApplyDarkMode(_darkMode);
+            ApplyTheme(_themeKind);
             ApplyListFont();
             ApplyViewMode();
             ApplyDarkModeLater();
@@ -1760,9 +1788,25 @@ namespace NanoExplorer.Interop
             return hMem;
         }
 
+        private volatile bool _fileOperationRunning;
+
+        /// <summary>是否正在后台复制 / 移动文件（系统进度对话框显示期间为 true）。</summary>
+        public bool IsFileOperationRunning
+        {
+            get { return _fileOperationRunning; }
+        }
+
+        /// <summary>后台粘贴（复制 / 移动）结束后在 UI 线程触发。</summary>
+        public event EventHandler<PasteCompletedEventArgs> PasteCompleted;
+
         /// <summary>
         /// Ctrl+V：读剪贴板里的 CF_HDROP，把文件复制（或按剪切的标记移动）到当前打开的目录。
         /// 复制进度、重名覆盖提示都由 SHFileOperation 接管，与资源管理器一致。
+        ///
+        /// SHFileOperation 本身是同步阻塞调用：大文件拷到一半，UI 线程被占死，
+        /// 整个窗口都点不动。这里把它挪到独立的 STA 线程上跑，界面保持可操作，
+        /// 完成后通过 PasteCompleted 回到 UI 线程刷新目录、更新状态栏。
+        /// 返回 true 表示已开始（不是已完成）。
         /// </summary>
         public bool PasteIntoCurrentFolder()
         {
@@ -1771,6 +1815,7 @@ namespace NanoExplorer.Interop
             if (string.IsNullOrEmpty(target) || target.StartsWith("::", StringComparison.Ordinal))
                 return false;
             if (!Directory.Exists(target)) return false;
+            if (_fileOperationRunning) return false;
 
             uint effect;
             string from = ReadFileDropFromClipboard(out effect);
@@ -1782,38 +1827,96 @@ namespace NanoExplorer.Interop
 
             // 剪贴板里标记成"移动"才搬，否则一律复制。没这条标记的老程序按复制处理。
             bool move = (effect & NativeMethods.DROPEFFECT_MOVE) != 0;
+            lastPasteWasMove = move;
 
-            var op = new NativeMethods.SHFILEOPSTRUCT
+            IntPtr ownerHwnd = _viewHwnd != IntPtr.Zero ? _viewHwnd : _hwndHost;
+            Dispatcher dispatcher = Dispatcher;
+            _fileOperationRunning = true;
+
+            var worker = new System.Threading.Thread(() =>
             {
-                hwnd = _viewHwnd != IntPtr.Zero ? _viewHwnd : _hwndHost,
-                wFunc = move ? NativeMethods.FO_MOVE : NativeMethods.FO_COPY,
-                pFrom = from,
-                pTo = target + '\0',    // 单目标也要双 null 结尾（封送时再补一个）
-                fFlags = 0              // 保留系统的重名覆盖确认，不做静默覆盖
-            };
+                int hr = -1;
+                bool aborted = true;
+                string error = null;
 
-            try
+                int comHr = NativeMethods.CoInitializeEx(IntPtr.Zero, 0x2 /* COINIT_APARTMENTTHREADED */);
+                try
+                {
+                    var op = new NativeMethods.SHFILEOPSTRUCT
+                    {
+                        hwnd = ownerHwnd,
+                        wFunc = move ? NativeMethods.FO_MOVE : NativeMethods.FO_COPY,
+                        pFrom = from,
+                        pTo = target + '\0',    // 单目标也要双 null 结尾（封送时再补一个）
+                        fFlags = 0              // 保留系统的重名覆盖确认，不做静默覆盖
+                    };
+                    hr = NativeMethods.SHFileOperation(ref op);
+                    aborted = op.fAnyOperationsAborted;
+                }
+                catch (Exception ex)
+                {
+                    error = ex.Message;
+                }
+                finally
+                {
+                    if (comHr >= 0) NativeMethods.CoUninitialize();
+                }
+
+                bool ok = error == null && hr == 0 && !aborted;
+                bool canceled = aborted;
+                if (dispatcher != null)
+                {
+                    dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        OnPasteFinished(move, target, ok, canceled, error);
+                    }));
+                }
+            });
+            worker.IsBackground = true;
+            worker.SetApartmentState(System.Threading.ApartmentState.STA);
+            worker.Start();
+
+            App.Diag(move ? ("开始移动文件到 " + target) : ("开始粘贴文件到 " + target));
+            return true;
+        }
+
+        private void OnPasteFinished(bool move, string target, bool ok, bool canceled, string error)
+        {
+            _fileOperationRunning = false;
+
+            if (!_disposed)
             {
-                int hr = NativeMethods.SHFileOperation(ref op);
-                bool ok = hr == 0 && !op.fAnyOperationsAborted;
+                // 剪切是一次性的：搬完就把剪贴板清掉，否则再按一次 Ctrl+V
+                // 会尝试"移动"早已不存在的源文件，弹一堆错误。资源管理器同样这么做。
+                if (ok && move) ClearClipboardQuietly();
 
-                lastPasteWasMove = move;
+                try { if (_currentView != null) _currentView.Refresh(); }
+                catch (Exception) { }
+
                 if (ok)
                 {
                     App.Diag(move ? ("移动文件到 " + target) : ("粘贴文件到 " + target));
-
-                    // 剪切是一次性的：搬完就把剪贴板清掉，否则再按一次 Ctrl+V
-                    // 会尝试"移动"早已不存在的源文件，弹一堆错误。资源管理器同样这么做。
-                    if (move) ClearClipboardQuietly();
-
-                    if (_currentView != null) _currentView.Refresh();
                 }
-                return ok;
+                else if (!canceled && error != null)
+                {
+                    App.Note("粘贴失败: " + error);
+                }
             }
-            catch (Exception ex)
+            else if (ok && move)
             {
-                App.Note("粘贴失败: " + ex.Message);
-                return false;
+                ClearClipboardQuietly();
+            }
+
+            var handler = PasteCompleted;
+            if (handler != null)
+            {
+                handler(this, new PasteCompletedEventArgs
+                {
+                    Success = ok,
+                    Move = move,
+                    Canceled = canceled,
+                    Error = error
+                });
             }
         }
 
@@ -2296,7 +2399,7 @@ namespace NanoExplorer.Interop
             // 等），原来每条都调 TryHandle → PtrToStructure + GetClassName，非常浪费。
             // 先用 NMHDR.code 做一次廉价过滤：只有 NM_CUSTOMDRAW 才值得交给表头自绘，
             // 其余通知直接落到 DefSubclassProc，避免在 hover 热路径上反复分配。
-            if (uMsg == HeaderCustomDraw.WM_NOTIFY && _darkMode && lParam != IntPtr.Zero)
+            if (uMsg == HeaderCustomDraw.WM_NOTIFY && _themeKind != ThemeKind.Light && lParam != IntPtr.Zero)
             {
                 try
                 {
@@ -2304,9 +2407,15 @@ namespace NanoExplorer.Interop
                     int notifyCode = Marshal.ReadInt32(lParam, IntPtr.Size * 2);
                     if (notifyCode == HeaderCustomDraw.NM_CUSTOMDRAW)
                     {
+                        int headerBg = _themeKind == ThemeKind.Dark
+                            ? HeaderCustomDraw.DarkBackground
+                            : GreenHeaderBackground;
+                        int headerFg = _themeKind == ThemeKind.Dark
+                            ? HeaderCustomDraw.DarkText
+                            : GreenListForeground;
                         IntPtr result;
                         bool handled;
-                        if (HeaderCustomDraw.TryHandle(lParam, _darkMode, out result, out handled) && handled)
+                        if (HeaderCustomDraw.TryHandle(lParam, headerBg, headerFg, out result, out handled) && handled)
                             return result;
                     }
                 }

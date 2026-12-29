@@ -6,7 +6,8 @@ namespace NanoExplorer.Services
     public enum ThemeKind
     {
         Light,
-        Dark
+        Dark,
+        Green
     }
 
     /// <summary>
@@ -23,14 +24,17 @@ namespace NanoExplorer.Services
 
         public static ThemeKind Parse(string value)
         {
-            return string.Equals(value, "Dark", StringComparison.OrdinalIgnoreCase)
-                ? ThemeKind.Dark
-                : ThemeKind.Light;
+            if (string.Equals(value, "Dark", StringComparison.OrdinalIgnoreCase)) return ThemeKind.Dark;
+            if (string.Equals(value, "Green", StringComparison.OrdinalIgnoreCase)) return ThemeKind.Green;
+            return ThemeKind.Light;
         }
 
+        /// <summary>按「浅色 → 深色 → 护眼绿 → 浅色」循环切换（工具栏主题按钮用）。</summary>
         public static ThemeKind Toggle()
         {
-            var next = Current == ThemeKind.Light ? ThemeKind.Dark : ThemeKind.Light;
+            ThemeKind next = Current == ThemeKind.Light
+                ? ThemeKind.Dark
+                : Current == ThemeKind.Dark ? ThemeKind.Green : ThemeKind.Light;
             Apply(next);
             return next;
         }

@@ -355,7 +355,7 @@
                 <StackPanel Grid.Column="2" Orientation="Horizontal"
                             VerticalAlignment="Center" Margin="0,0,10,0">
                     <Button x:Name="ThemeButton" Style="{StaticResource ToolButton}" Content="☾"
-                            Click="ToggleTheme_Click" ToolTip="切换明暗主题" />
+                            Click="ToggleTheme_Click" ToolTip="切换主题" />
                     <Button x:Name="SettingsButton" Style="{StaticResource ToolButton}" Content="⚙"
                             Click="SettingsButton_Click" ToolTip="设置" />
 
@@ -378,6 +378,26 @@
                                               HorizontalScrollBarVisibility="Disabled">
                                 <StackPanel Width="286">
                                     <TextBlock Text="界面" Style="{StaticResource MenuSectionText}" />
+
+                                    <TextBlock Text="主题" Style="{StaticResource MenuSectionText}"
+                                               Margin="10,2,10,4" />
+
+                                    <Grid Margin="6,0,6,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="ThemeLightButton" Grid.Column="0"
+                                                Style="{StaticResource FontOptionButton}" Content="浅色"
+                                                Click="ThemeOption_Click" Tag="Light" />
+                                        <Button x:Name="ThemeDarkButton" Grid.Column="1"
+                                                Style="{StaticResource FontOptionButton}" Content="深色"
+                                                Click="ThemeOption_Click" Tag="Dark" />
+                                        <Button x:Name="ThemeGreenButton" Grid.Column="2"
+                                                Style="{StaticResource FontOptionButton}" Content="护眼绿"
+                                                Click="ThemeOption_Click" Tag="Green" />
+                                    </Grid>
 
                                     <Button Style="{StaticResource MenuItemButton}" Click="ToggleNavPane_Click">
                                         <Grid>
