@@ -9,7 +9,7 @@ namespace NanoExplorer.Services
     ///   NanoExplorer.exe "D:\Work"      打开指定目录
     ///   NanoExplorer.exe "D:\a.txt"     打开文件所在目录
     ///   /safe                           安全模式：不启动系统窗口接管钩子等可选功能
-    ///   /register                       空操作（0.9.39 起不写注册表，不接管文件夹打开方式；仅兼容老脚本）
+    ///   /register                       重写「设置 → 应用」卸载登记后退出（不接管文件夹打开方式）
     ///   /unregister | /restore          清理旧版写过的注册表接管项并退出
     ///   /autostart | /noautostart       在「启动」文件夹创建/删除快捷方式后退出（不写注册表）
     ///   /uninstall [/silent] [/keepconfig]  卸载本程序（开始菜单里的卸载快捷方式调用）

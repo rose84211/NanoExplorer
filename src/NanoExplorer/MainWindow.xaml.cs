@@ -4752,7 +4752,8 @@ namespace NanoExplorer
 
         /// <summary>
         /// 清理旧版（≤0.9.38）写进注册表的接管项，并移除开机启动快捷方式。
-        /// 0.9.39 起程序不写注册表，这里只做删除/还原；新装的版本点了也是空操作。
+        /// 只做删除/还原，新装的版本点了基本是空操作；0.9.41 起的卸载登记
+        /// （UninstallRegistration）由主程序维护，不在这里删。
         /// </summary>
         private void RestoreDefaults_Click(object sender, RoutedEventArgs e)
         {

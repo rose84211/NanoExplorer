@@ -301,10 +301,15 @@ namespace NanoExplorerSetup
 
             var warnings = new List<string>();
 
-            // 2) 清理旧版（≤0.9.38）写进注册表的接管项 / Run / 卸载登记。
-            //    0.9.39 起安装器完全不写注册表：新装的版本没有这些键，这一步是空操作。
+            // 2) 清理旧版（≤0.9.38）写进注册表的接管项 / Run 残留。
             report("清理旧版注册表残留 ...");
             SetupShellIntegration.CleanupLegacy(target);
+
+            // 2b) 「设置 → 应用 / 控制面板 → 程序和功能」的卸载登记。
+            //     0.9.39 为了零注册表把它也删了，系统里就找不到 NanoExplorer；0.9.41 恢复，
+            //     这是安装器唯一写入的注册表项（HKCU\...\Uninstall\NanoExplorer）。
+            report("写入卸载登记 ...");
+            WriteUninstallEntry(target, exePath, warnings);
 
             // 3) 开机启动：启动文件夹里的快捷方式（纯文件操作，不写 Run 注册表）
             report(autoStart ? "设置开机启动 ..." : "移除开机启动 ...");
@@ -470,6 +475,65 @@ namespace NanoExplorerSetup
                 Success = true,
                 Warning = warnings.Count == 0 ? null : string.Join("\n· ", warnings.ToArray())
             };
+        }
+
+        /// <summary>
+        /// 写「设置 → 应用 / 控制面板 → 程序和功能」里的卸载登记（0.9.41 恢复）。
+        /// 先把旧值整键清掉再写，避免旧版/旧版本残留字段。
+        /// </summary>
+        private static void WriteUninstallEntry(string target, string exePath, List<string> warnings)
+        {
+            try
+            {
+                try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKeyPath, false); }
+                catch (Exception) { }
+
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(UninstallKeyPath))
+                {
+                    if (key == null)
+                    {
+                        warnings.Add("写入卸载登记失败：无法创建注册表项");
+                        return;
+                    }
+
+                    string uninstall = "\"" + exePath + "\" /uninstall";
+                    key.SetValue("DisplayName", ProductName, RegistryValueKind.String);
+                    key.SetValue("DisplayVersion", Version, RegistryValueKind.String);
+                    key.SetValue("Publisher", ProductName, RegistryValueKind.String);
+                    key.SetValue("DisplayIcon", exePath + ",0", RegistryValueKind.String);
+                    key.SetValue("InstallLocation", target, RegistryValueKind.String);
+                    key.SetValue("UninstallString", uninstall, RegistryValueKind.String);
+                    key.SetValue("QuietUninstallString", uninstall + " /silent", RegistryValueKind.String);
+                    key.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"), RegistryValueKind.String);
+                    key.SetValue("EstimatedSize", EstimateSizeKb(target), RegistryValueKind.DWord);
+                    key.SetValue("NoModify", 1, RegistryValueKind.DWord);
+                    key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+                }
+            }
+            catch (Exception ex)
+            {
+                warnings.Add("写入卸载登记失败（「已安装程序」里可能看不到 NanoExplorer）：" + ex.Message);
+            }
+        }
+
+        private static int EstimateSizeKb(string dir)
+        {
+            try
+            {
+                long bytes = 0;
+                foreach (string file in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+                {
+                    try { bytes += new FileInfo(file).Length; }
+                    catch (Exception) { }
+                }
+                long kb = (bytes + 1023) / 1024;
+                if (kb > int.MaxValue) kb = int.MaxValue;
+                return (int)Math.Max(1, kb);
+            }
+            catch (Exception)
+            {
+                return 1;
+            }
         }
 
         private static bool DotNet48Installed()

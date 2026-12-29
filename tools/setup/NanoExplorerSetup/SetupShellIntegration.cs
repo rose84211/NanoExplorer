@@ -40,14 +40,14 @@ namespace NanoExplorerSetup
     /// <summary>
     /// 清理旧版本（≤0.9.38）留下的注册表项。
     ///
-    /// 0.9.39 起安装器完全不写注册表：文件夹默认打开方式不再接管（双击文件夹仍用系统资源管理器）、
+    /// 0.9.39 起安装器不再写文件夹接管项：默认打开方式不接管（双击文件夹仍用系统资源管理器）、
     /// 开机启动改用启动文件夹快捷方式、卸载入口改成开始菜单快捷方式。
     /// 这里只做"收尾"，且只在旧版真有残留时才动注册表：
     ///   1. 按旧版留下的 shell-backup.json 还原三个 shell 根键的默认值，删掉 NanoExplorerOpen 动词；
     ///   2. 删除旧版开机启动 Run 值；
-    ///   3. 删除旧版「设置 → 应用」里的卸载登记；
+    ///   3. 删掉卸载登记键（安装流程随后会写入本版的新值，见 SetupCore.WriteUninstallEntry）；
     ///   4. 有旧计划任务时顺手清掉（先查缓存，没有就不调 schtasks.exe）。
-    /// 全是删除/还原旧值，不创建任何新键值；新安装调用它是空操作。
+    /// 全是删除/还原旧值，不创建任何新键值。
     /// </summary>
     internal static class SetupShellIntegration
     {
@@ -143,6 +143,7 @@ namespace NanoExplorerSetup
             catch (Exception) { }
         }
 
+        /// <summary>删除卸载登记（安装时随后会重写新值；卸载时就是彻底移除）。</summary>
         private static void DeleteUninstallKey()
         {
             try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKeyPath, false); }

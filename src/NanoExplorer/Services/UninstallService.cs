@@ -76,8 +76,7 @@ namespace NanoExplorer.Services
 
             KillOtherInstances(warnings);
 
-            // 1) 清理旧版（≤0.9.38）注册表残留：还原文件夹默认打开方式、删旧 Run 值/卸载登记/旧计划任务。
-            //    0.9.39 起本程序自己不写任何注册表，新装的版本这里都是空操作。
+            // 1) 清理旧版（≤0.9.38）注册表残留：还原文件夹默认打开方式、删旧 Run 值/旧计划任务。
             try
             {
                 string message;
@@ -88,6 +87,10 @@ namespace NanoExplorer.Services
             {
                 warnings.Add("清理旧版注册表项失败：" + ex.Message);
             }
+
+            // 1b) 删掉「设置 → 应用 / 控制面板 → 程序和功能」里的卸载登记（0.9.41 起由主程序维护）。
+            if (!UninstallRegistration.Remove())
+                warnings.Add("卸载登记键未能删除（重启后仍可能在应用列表里看到 NanoExplorer，重新运行安装程序可覆盖）");
 
             // 2) 快捷方式：桌面、开始菜单、启动文件夹（开机启动）、开始菜单里的卸载入口
             RemoveShortcut(ShortcutHelper.DesktopShortcutPath, warnings);

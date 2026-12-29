@@ -23,7 +23,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "src", "NanoExplorer", "bin", "Release", "net48")
 DIST = os.path.join(ROOT, "dist")
-VERSION = "0.9.40"
+VERSION = "0.9.41"
 
 # 上传目标（GitHub）。凭据不入库：见 gh_token()。
 OWNER = "rose84211"
@@ -127,8 +127,9 @@ copy /y "%SRC%NanoExplorer.exe.config" "%DEST%\" >nul
 echo        完成
 echo.
 
-echo [4/5] 清理旧版注册表残留（本程序自己不写注册表）
+echo [4/5] 清理旧版注册表残留并写入卸载登记
 start "" /wait "%DEST%\NanoExplorer.exe" /unregister
+start "" /wait "%DEST%\NanoExplorer.exe" /register
 echo        完成
 echo.
 
@@ -235,7 +236,8 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
   A. 安装程序（最省事）：双击 NanoExplorer-%VER%-Setup.exe
        选安装目录（默认 %LOCALAPPDATA%\Programs\NanoExplorer）→ 点"安装"即可；
        安装程序只复制文件、创建桌面/开始菜单快捷方式和开始菜单里的「卸载 NanoExplorer」，
-       并可选在启动文件夹放开机启动快捷方式 —— 完全不写注册表。默认不需要管理员权限。
+       在注册表登记一条卸载信息（「设置 → 应用」里可见、可卸载），并可选在启动文件夹
+       放开机启动快捷方式；除此之外不写注册表。默认不需要管理员权限。
   B. 脚本安装：包内文件名是英文（中文名在 zip 里容易解压成乱码）：
        install.cmd = 安装     uninstall.cmd = 卸载     README.txt = 本说明
   1. 把压缩包解压到任意目录，不要在压缩包里直接双击
@@ -243,16 +245,17 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
   3. 双击 install.cmd（= 安装），它会：
        检查 .NET Framework 4.8
        复制到 %LOCALAPPDATA%\Programs\NanoExplorer（配置与日志也保存在这里）
-       清理旧版本写过的注册表残留（本版本自己不写注册表）
+       清理旧版本写过的注册表残留，并登记卸载信息（「设置 → 应用」可见）
        创建桌面与开始菜单快捷方式
        询问是否开机启动（在启动文件夹放快捷方式，不弹 UAC、不写注册表）
   4. 安装完会自动启动
 
 三、便携用法（不安装）
-  直接双击 NanoExplorer.exe 就能浏览文件。0.9.39 起程序不写注册表，
-  也不再接管"双击文件夹"（保持系统默认，由资源管理器打开）。
-  老脚本里的 NanoExplorer.exe /register 仍能执行，但只是空操作；
-  NanoExplorer.exe /unregister 用于清理旧版本写过的注册表残留。
+  直接双击 NanoExplorer.exe 就能浏览文件。0.9.39 起不再接管"双击文件夹"
+  （保持系统默认，由资源管理器打开）；程序运行时只在注册表登记一条卸载信息
+  （HKCU\...\Uninstall\NanoExplorer，「设置 → 应用」里可见），其余不写注册表。
+  NanoExplorer.exe /register 用来重写这条卸载登记；
+  NanoExplorer.exe /unregister 用于清理旧版本写过的注册表残留并移除登记。
 
 四、关窗不会退出（重要）
   关闭窗口后程序留在托盘继续运行 —— 只有这样，Win+E、微信"打开所在文件夹"
@@ -262,7 +265,7 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
   · 真正退出：托盘菜单「退出 NanoExplorer」，或 Shift + 点关闭按钮
   · 想关窗即退出：右上角设置菜单→ 关闭窗口时留在托盘（取消勾选）
 
-五、接管范围（0.9.39 起不写注册表）
+五、接管范围（0.9.39 起不再通过注册表接管）
   已接管（靠本程序进程内的窗口接管，不改系统默认设置）
     · Win+E 打开的资源管理器窗口
     · 微信"打开所在文件夹"、浏览器"在文件夹中显示"
@@ -276,7 +279,8 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
 六、卸载
   安装版：开始菜单里的「卸载 NanoExplorer」，或执行安装目录里主程序的
   NanoExplorer.exe /uninstall（会问是保留 settings.json 还是连配置一起删）。
-  0.9.39 起不在「设置 → 应用」里登记卸载项（不写注册表）。
+  0.9.41 起也在「设置 → 应用（已安装程序）」和「控制面板 → 程序和功能」里登记，
+  可以直接在那里点卸载（调用的就是 NanoExplorer.exe /uninstall）；卸载后登记一并移除。
   脚本版：双击 uninstall.cmd（= 卸载）：删除启动文件夹/桌面/开始菜单快捷方式、
   程序文件（以及安装目录里的配置与日志），并清理旧版本写过的注册表残留
   和旧计划任务（NanoExplorer / NanoExplorer.Run）。需要保留配置请先备份 settings.json。
@@ -536,8 +540,9 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
     %LOCALAPPDATA%\Programs\NanoExplorer）→ 点「安装」即可，装完自动启动。
     它负责：复制程序文件、创建桌面与开始菜单快捷方式、在开始菜单放「卸载 NanoExplorer」
     入口、按需在「启动」文件夹放开机启动快捷方式。
-    0.9.39 起完全不写注册表：不再接管双击文件夹 / 盘符 / 此电脑，也不在
-    Windows「设置 → 应用」里登记卸载项（改用开始菜单的卸载快捷方式）。默认不需要管理员权限。
+    0.9.39 起不再接管双击文件夹 / 盘符 / 此电脑，也不再写 Run 开机启动值；
+    0.9.41 起恢复在 Windows「设置 → 应用」里的卸载登记（只写 HKCU\...\Uninstall\NanoExplorer
+    这一个键，同时保留开始菜单的卸载快捷方式）。默认不需要管理员权限。
     也支持静默参数（脚本、批量安装用）：
       NanoExplorer-%VER%-Setup.exe /silent [/dir=目录] [/autostart] [/no-launch] [/no-shortcuts]
       NanoExplorer.exe /uninstall [/silent] [/keepconfig]      （开始菜单「卸载 NanoExplorer」调用的命令）
@@ -634,8 +639,8 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
     提示检查安全软件，不会改写注册表绕过。
   · 命令行维护（/autostart、/noautostart、/unregister、/register）不再弹窗，
     只通过退出码反馈（0 成功、1 失败），便于脚本与自动化调用。
-  · 卸载入口：改为开始菜单里的「卸载 NanoExplorer」快捷方式（参数 /uninstall），
-    不再出现在「设置 → 应用」的已安装应用列表里。
+  · 卸载入口：改为开始菜单里的「卸载 NanoExplorer」快捷方式（参数 /uninstall）。
+    （0.9.39–0.9.40 因此不在「设置 → 应用」的已安装应用列表里；0.9.41 已恢复登记，见第三十四节。）
   · 不再接管"双击文件夹 / 盘符 / 此电脑"：那必须改系统默认动词（只能写注册表）。
     现在双击文件夹仍由系统资源管理器打开；程序内的"接管系统文件管理器窗口"
     （Win+E、微信打开所在文件夹等）靠进程内钩子，不碰注册表，照常可用。
@@ -653,6 +658,21 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
     拷贝期间窗口、标签和其它目录都能正常操作；完成后再刷新目录并提示"已粘贴/已移动到当前文件夹"。
   · 新增护眼绿主题（经典豆沙绿底色，文件列表、列标题、侧栏、状态栏一并换色）：
     工具栏主题按钮按「浅色 → 深色 → 护眼绿」循环，也可在设置菜单「主题」里直接三选一。
+
+三十四、0.9.41：恢复「设置 → 应用 / 控制面板 → 程序和功能」卸载登记
+  · 0.9.39 为了"零注册表"把卸载登记键也删了，结果系统「设置 → 已安装程序」和
+    「控制面板 → 程序和功能」里都找不到 NanoExplorer，卸载只能去开始菜单或手动删目录。
+  · 现恢复这唯一一个注册表键：HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\NanoExplorer
+      DisplayName=NanoExplorer / DisplayVersion=当前版本 / Publisher=NanoExplorer
+      InstallLocation=安装目录 / DisplayIcon=exe,0 / EstimatedSize=目录体积(KB)
+      UninstallString="安装目录\NanoExplorer.exe" /uninstall
+      QuietUninstallString="安装目录\NanoExplorer.exe" /uninstall /silent
+      NoModify=1 / NoRepair=1 / InstallDate
+  · 写入时机：安装器安装/升级时写一次；主程序启动后在后台核对一次，缺了或版本、目录、
+    体积变了才重写（值没变完全不碰注册表，不拖慢启动）；NanoExplorer.exe /register 可手动重写。
+  · 卸载时删除（NanoExplorer.exe /uninstall、Setup.exe /uninstall、/unregister 都会删）；
+    设置菜单「清理旧版注册表接管」不再误删这条登记。
+  · 其余保持 0.9.39 的约定：开机启动仍是启动文件夹快捷方式，不写 Run；不接管双击文件夹。
 """.replace("%VER%", VERSION)
 
 

@@ -44,9 +44,10 @@ namespace NanoExplorer.Services
     /// 卸载入口改成开始菜单快捷方式。这个类只做"收尾"：
     ///   1. 按旧版留下的 shell-backup.json 还原三个 shell 根键的默认值，删掉 NanoExplorerOpen 动词；
     ///   2. 删除旧版开机启动 Run 值；
-    ///   3. 删除旧版「设置 → 应用」里的卸载登记；
-    ///   4. 有旧计划任务时顺手清掉（先查缓存，没有就不调 schtasks.exe）。
+    ///   3. 有旧计划任务时顺手清掉（先查缓存，没有就不调 schtasks.exe）。
     /// 全是删除/还原旧值，不创建任何新键值。新装的 0.9.39 没有这些键，调用它是空操作。
+    /// 注意：HKCU\...\Uninstall\NanoExplorer 不在这里删——0.9.41 起它是主程序维护的
+    /// 「已安装程序」卸载登记（见 UninstallRegistration），卸载时才移除。
     /// </summary>
     public static class LegacyRegistryCleanup
     {
@@ -55,7 +56,6 @@ namespace NanoExplorer.Services
 
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "NanoExplorer";
-        private const string UninstallKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\NanoExplorer";
         private const string BackupFileName = "shell-backup.json";
 
         private const string LogonTaskName = "NanoExplorer";
@@ -97,7 +97,6 @@ namespace NanoExplorer.Services
 
             RemoveRunValue();
             RemoveLegacyTasks();
-            RemoveUninstallKey();
 
             return ok;
         }
@@ -191,13 +190,6 @@ namespace NanoExplorer.Services
                     if (key != null) key.DeleteValue(RunValueName, false);
                 }
             }
-            catch (Exception) { }
-        }
-
-        /// <summary>删除旧版写入的「设置 → 应用」卸载登记。</summary>
-        public static void RemoveUninstallKey()
-        {
-            try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKeyPath, false); }
             catch (Exception) { }
         }
 

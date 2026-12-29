@@ -122,13 +122,19 @@ namespace NanoExplorer
             // 这里起一个心跳探针量最长停顿，报"启动慢"时能直接看到是不是被它吃掉了。
             StartupClock.WatchStartupStalls(6);
 
-            // 0.9.39 起完全不写注册表：以前这里有"接管健康检查"（注册表路径失效就重写接管键），
-            // 现在文件夹默认打开方式不再接管。开机启动是启动文件夹快捷方式，程序被移动后
+            // 0.9.39 删掉了所有注册表写入；0.9.41 起只恢复「设置 → 应用」的卸载登记这一个键
+            // （HKCU\...\Uninstall\NanoExplorer，见 UninstallRegistration），否则系统里根本找不到本程序。
+            // 其余照旧：文件夹默认打开方式不接管；开机启动是启动文件夹快捷方式，程序被移动后
             // 在后台检查一次、只重写那个 .lnk 文件（见 AutoStartManager.EnsureHealthy）。
             if (!options.SafeMode)
             {
-                Dispatcher.BeginInvoke(new Action(() => AutoStartManager.EnsureHealthy()),
-                    DispatcherPriority.ApplicationIdle);
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    AutoStartManager.EnsureHealthy();
+
+                    // 值没变就不碰注册表；放后台线程，不占启动时间。
+                    System.Threading.ThreadPool.QueueUserWorkItem(_ => UninstallRegistration.EnsureRegistered());
+                }), DispatcherPriority.ApplicationIdle);
             }
         }
 
@@ -254,19 +260,24 @@ namespace NanoExplorer
             string message = null;
             bool ok = true;
 
-            // 0.9.39 起程序不写注册表：/register 不再接管文件夹（保留参数只为兼容老脚本）。
+            // 0.9.41 起 /register 只重写「设置 → 应用」卸载登记（不接管文件夹打开方式）。
             if (options.Register)
             {
-                message = "当前版本不写注册表，不接管文件夹打开方式，无需注册";
+                string regError;
+                ok = UninstallRegistration.EnsureRegistered(out regError);
+                message = ok
+                    ? "已写入「设置 → 应用」卸载登记"
+                    : "写入卸载登记失败：" + regError;
                 LogInfo("命令行维护: " + message);
             }
 
             // /unregister：清掉旧版本写过的注册表接管项（还原文件夹默认打开方式、删旧 Run 值、
-            // 旧卸载登记、旧计划任务），并移除开机启动快捷方式。新安装的版本调用它是空操作。
+            // 旧计划任务），移除「已安装程序」卸载登记和开机启动快捷方式。
             if (options.Unregister)
             {
                 string cleanupMessage;
                 ok = LegacyRegistryCleanup.CleanAll(out cleanupMessage);
+                UninstallRegistration.Remove();
                 AutoStartManager.SetEnabled(false, out string unused);
 
                 message = ok
