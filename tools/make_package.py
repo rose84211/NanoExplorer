@@ -23,7 +23,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "src", "NanoExplorer", "bin", "Release", "net48")
 DIST = os.path.join(ROOT, "dist")
-VERSION = "0.9.41"
+VERSION = "0.9.42"
 
 # 上传目标（GitHub）。凭据不入库：见 gh_token()。
 OWNER = "rose84211"
@@ -673,6 +673,16 @@ GUIDE = r"""NanoExplorer %VER%  使用说明
   · 卸载时删除（NanoExplorer.exe /uninstall、Setup.exe /uninstall、/unregister 都会删）；
     设置菜单「清理旧版注册表接管」不再误删这条登记。
   · 其余保持 0.9.39 的约定：开机启动仍是启动文件夹快捷方式，不写 Run；不接管双击文件夹。
+
+三十五、0.9.42：修复"控制面板打不开"（窗口被挪到屏幕外）
+  · 现象：程序运行时打开控制面板（开始菜单 / Win+X / 程序左侧栏那一项）什么都不弹出来。
+  · 原因：窗口接管功能把新出现的资源管理器窗口先挪到 (-32000,-32000) 藏起来，同时记下建窗瞬间的
+    位置准备"还回去"。控制面板这类虚拟位置建窗时 Explorer 本身就把它放在 (-32000,-32000) 占位，
+    还回系统时又照着这个坐标还原并显示 —— 窗口其实可见，只是永远停在屏幕外。
+  · 修复：建窗位置不可用（宽高太小或坐标 ≤ -30000）时不再照搬，改按窗口大小在工作区居中显示；
+    日志里会记「窗口原位置在屏幕外，已放回可见区域」。
+  · 如果你的电脑上已经有一个"打不开"的控制面板窗口（在任务栏可能看得到缩略图但点不出来），
+    升级后新打开一次即可；重启或任务栏右键关闭那个旧窗口也能清掉。
 """.replace("%VER%", VERSION)
 
 

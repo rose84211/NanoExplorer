@@ -81,6 +81,16 @@ namespace NanoExplorer.Services
 
             /// <summary>窗口原本的位置：挪出屏幕前记下来，还回去的时候要用。</summary>
             public NativeRect OriginalRect;
+
+            /// <summary>
+            /// 建窗时记下的位置能不能用来还原。Explorer 建窗时常常先把它放在 (-32000,-32000)
+            /// 这类屏幕外占位坐标上（控制面板 / 回收站窗口都会），这种坐标还回去等于没还 ——
+            /// 0.9.42 的"控制面板打不开"就是这么来的：窗口确实 SW_SHOW 了，只是停在屏幕外。
+            /// </summary>
+            public bool OriginalRectUsable;
+
+            /// <summary>建窗时所在显示器的工作区：原位置不可用时，把窗口居中放到这里。</summary>
+            public NativeRect WorkArea;
         }
 
         public ExplorerTakeover()
@@ -239,15 +249,20 @@ namespace NanoExplorer.Services
             _seen.Add(key);
             if (_seen.Count > 400) _seen.Clear();   // 句柄会被系统回收复用，不必无限留
 
-            App.Diag(string.Format("发现资源管理器窗口: hwnd={0} 标题=[{1}] 可见={2}",
-                hwnd, NativeMethods.GetWindowTitle(hwnd), NativeMethods.IsWindowVisible(hwnd)));
+            NativeRect original;
+            if (!NativeMethods.GetWindowRect(hwnd, out original)) original = default(NativeRect);
+            bool originalUsable = IsUsableWindowRect(original);
+            NativeRect workArea = GetWorkArea(hwnd);
+
+            App.Diag(string.Format(
+                "发现资源管理器窗口: hwnd={0} 标题=[{1}] 可见={2} 位置=({3},{4},{5},{6}) 可还原={7}",
+                hwnd, NativeMethods.GetWindowTitle(hwnd), NativeMethods.IsWindowVisible(hwnd),
+                original.Left, original.Top, original.Width, original.Height, originalUsable));
 
             // 窗口一建出来就先藏起来：等它自己露脸再去关，中间会看到一下资源管理器。
             // 创建阶段文档还没建好，读不出目录，交给 ProcessPending 反复重试。
             // 挪到屏幕外：ShowWindow 之后再藏，Explorer 还会自己再显示一次；
             // 位置挪走了，就算它再显示也只是一个屏幕外的窗口。
-            NativeRect original;
-            if (!NativeMethods.GetWindowRect(hwnd, out original)) original = default(NativeRect);
             MoveOffscreen(hwnd);
 
             bool visible = NativeMethods.IsWindowVisible(hwnd);
@@ -257,7 +272,9 @@ namespace NanoExplorer.Services
                 Attempts = MaxAttempts,
                 SawVisible = visible,
                 Hidden = visible && NativeMethods.ShowWindowAsync(hwnd, NativeMethods.SW_HIDE),
-                OriginalRect = original
+                OriginalRect = original,
+                OriginalRectUsable = originalUsable,
+                WorkArea = workArea
             };
 
             _pending.Add(pending);
@@ -413,8 +430,9 @@ namespace NanoExplorer.Services
             }
 
             // 关之前把位置挪回原处：Explorer 会记住窗口摆放，留着 -32000 会
-            // 影响用户以后自己打开的窗口。
-            RestorePosition(item);
+            // 影响用户以后自己打开的窗口。原位置本身不可用时就放到屏幕中央。
+            if (item.OriginalRectUsable) RestorePosition(item);
+            else PlaceInWorkArea(item);
 
             // 交给 NanoExplorer 之后再把系统窗口关掉：先关后开会有一瞬间“什么都没有”
             if (NativeMethods.IsWindow(item.Hwnd))
@@ -454,12 +472,81 @@ namespace NanoExplorer.Services
         private static void Restore(Pending item)
         {
             if (!NativeMethods.IsWindow(item.Hwnd)) return;
-            RestorePosition(item);
+
+            if (item.OriginalRectUsable)
+            {
+                RestorePosition(item);
+            }
+            else
+            {
+                // 原位置是屏幕外占位坐标（-32000）：不能照搬，否则窗口“显示”了却还在屏幕外。
+                PlaceInWorkArea(item);
+                App.Note("窗口原位置在屏幕外，已放回可见区域: " + item.Hwnd);
+            }
 
             if (!item.Hidden) return;
             if (!item.SawVisible) return;      // 本来就是藏着建的窗口，不要替它露脸
 
             NativeMethods.ShowWindow(item.Hwnd, NativeMethods.SW_SHOW);
+        }
+
+        /// <summary>
+        /// 建窗时记下的位置是否可信：Explorer 新建窗口经常先放在 (-32000,-32000) 占位，
+        /// 尺寸也可能是 0；这种坐标拿去 SetWindowPos 只会把窗口继续留在屏幕外。
+        /// </summary>
+        private static bool IsUsableWindowRect(NativeRect rect)
+        {
+            if (rect.Width < 80 || rect.Height < 80) return false;
+            if (rect.Left <= -30000 || rect.Top <= -30000) return false;
+            if (rect.Right <= -30000 || rect.Bottom <= -30000) return false;
+            return true;
+        }
+
+        /// <summary>取窗口所在显示器的工作区（挪出屏幕前调用，否则只会问到主屏）。</summary>
+        private static NativeRect GetWorkArea(IntPtr hwnd)
+        {
+            try
+            {
+                const uint MonitorDefaultToPrimary = 1;
+                IntPtr monitor = NativeMethods.MonitorFromWindow(hwnd, MonitorDefaultToPrimary);
+                if (monitor != IntPtr.Zero)
+                {
+                    var info = new MonitorInfo { Size = System.Runtime.InteropServices.Marshal.SizeOf(typeof(MonitorInfo)) };
+                    if (NativeMethods.GetMonitorInfo(monitor, ref info))
+                    {
+                        if (info.Work.Width > 0 && info.Work.Height > 0) return info.Work;
+                        if (info.Monitor.Width > 0 && info.Monitor.Height > 0) return info.Monitor;
+                    }
+                }
+            }
+            catch (Exception) { }
+
+            return new NativeRect { Left = 0, Top = 0, Right = 1920, Bottom = 1080 };
+        }
+
+        /// <summary>
+        /// 原位置不可用时，把窗口按自身大小居中放到记录的工作区里。
+        /// 控制面板 / 回收站这类还回系统的窗口走 Release 分支时靠它保证真的看得见。
+        /// </summary>
+        private static void PlaceInWorkArea(Pending item)
+        {
+            try
+            {
+                NativeRect rect;
+                if (!NativeMethods.GetWindowRect(item.Hwnd, out rect)) return;
+                if (rect.Width <= 0 || rect.Height <= 0) return;
+
+                NativeRect work = item.WorkArea;
+                if (work.Width <= 0 || work.Height <= 0)
+                    work = new NativeRect { Left = 0, Top = 0, Right = 1920, Bottom = 1080 };
+
+                int x = work.Left + Math.Max(0, (work.Width - rect.Width) / 2);
+                int y = work.Top + Math.Max(0, (work.Height - rect.Height) / 2);
+
+                NativeMethods.SetWindowPos(item.Hwnd, IntPtr.Zero, x, y, 0, 0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            catch (Exception) { }
         }
 
         /// <summary>
