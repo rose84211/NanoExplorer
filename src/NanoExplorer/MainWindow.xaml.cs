@@ -888,6 +888,9 @@ namespace NanoExplorer
                 ThisPcPanel.Visibility = thisPc ? Visibility.Visible : Visibility.Collapsed;
                 if (thisPc) RefreshThisPcPanel();
             }
+
+            // 离开“此电脑”就停掉容量轮询；进来时（激活状态下）顺带开始
+            UpdateDriveCapacityPolling(thisPc);
         }
 
         private DispatcherTimer _itemCountTimer;
@@ -1291,7 +1294,8 @@ namespace NanoExplorer
 
             if (_activeTab.IsThisPcView)
             {
-                RefreshThisPcPanel();
+                // 静默重读：磁贴不先清空，容量原地更新，选中项不丢
+                RefreshThisPcPanel(true);
                 return;
             }
 
@@ -1910,6 +1914,53 @@ namespace NanoExplorer
         /// <summary>上次摆上界面的驱动器/设备指纹：设备事件刷新时若没变就不重排磁贴。</summary>
         private string _lastDriveTileSignature = string.Empty;
 
+        /// <summary>
+        /// “此电脑”视图停在屏幕上时，别的程序（或本程序另一个标签）还在往磁盘里写东西，
+        /// 「可用空间」要自己跟上，不能只在切目录/按 F5 时才读一次。
+        /// 只在窗口激活且当前确实在看“此电脑”时轮询。
+        /// </summary>
+        private static readonly TimeSpan DriveCapacityPollInterval = TimeSpan.FromSeconds(3);
+
+        private DispatcherTimer _driveCapacityTimer;
+
+        /// <summary>后台正在读驱动器磁贴的线程数（网络盘卡住时可能很久）：轮询不叠加请求。</summary>
+        private int _driveTilesReads;
+
+        private bool DriveTilesReading
+        {
+            get { return System.Threading.Volatile.Read(ref _driveTilesReads) > 0; }
+        }
+
+        /// <summary>按当前状态开/关容量轮询：只有「窗口激活 + 正在看此电脑」才跑。</summary>
+        private void UpdateDriveCapacityPolling(bool thisPcVisible)
+        {
+            bool shouldRun = thisPcVisible && IsActive && IsVisible &&
+                             _activeTab != null && _activeTab.IsThisPcView;
+
+            if (!shouldRun)
+            {
+                if (_driveCapacityTimer != null) _driveCapacityTimer.Stop();
+                return;
+            }
+
+            if (_driveCapacityTimer == null)
+            {
+                _driveCapacityTimer = new DispatcherTimer { Interval = DriveCapacityPollInterval };
+                _driveCapacityTimer.Tick += (s, e) =>
+                {
+                    if (_activeTab == null || !_activeTab.IsThisPcView || !IsActive || !IsVisible)
+                    {
+                        _driveCapacityTimer.Stop();
+                        return;
+                    }
+                    if (DriveTilesReading) return;   // 上一轮还没读完，不叠线程
+                    RefreshThisPcPanel(true);
+                };
+            }
+
+            if (!_driveCapacityTimer.IsEnabled) _driveCapacityTimer.Start();
+        }
+
         private static string DriveTileSignature(IList<DriveTile> tiles)
         {
             if (tiles == null || tiles.Count == 0) return string.Empty;
@@ -1923,11 +1974,31 @@ namespace NanoExplorer
             return sb.ToString();
         }
 
+        /// <summary>上一次界面上的驱动器集合（判断盘符/名称/顺序是否没变，只容量变了）。</summary>
+        private List<DriveTile> _lastDrivesSnapshot;
+
+        private static bool SameDriveSet(IList<DriveTile> a, IList<DriveTile> b)
+        {
+            if (a == null || b == null || a.Count != b.Count) return false;
+
+            for (int i = 0; i < a.Count; i++)
+            {
+                DriveTile x = a[i], y = b[i];
+                if (x == null || y == null) return false;
+                if (!string.Equals(x.Path, y.Path, StringComparison.OrdinalIgnoreCase)) return false;
+                if (!string.Equals(x.Name, y.Name, StringComparison.Ordinal)) return false;
+            }
+            return true;
+        }
+
         private void ReadDriveTilesAsync(IList<ThisPcFolder> folders, int generation, bool skipIfUnchanged)
         {
+            System.Threading.Interlocked.Increment(ref _driveTilesReads);
             var thread = new Thread(() =>
             {
                 var drives = new List<DriveTile>();
+                try
+                {
 
                 // 走外壳枚举“此电脑”：除了盘符，还能列出手机/相机这类便携设备
                 // （它们没有盘符，DriveInfo 看不见）。外壳顺带把名称和图标也给了。
@@ -1966,6 +2037,12 @@ namespace NanoExplorer
                     catch (Exception) { }
                 }
 
+                }
+                finally
+                {
+                    System.Threading.Interlocked.Decrement(ref _driveTilesReads);
+                }
+
                 Application app = Application.Current;
                 if (app == null) return;
 
@@ -1977,11 +2054,24 @@ namespace NanoExplorer
                     string signature = DriveTileSignature(drives);
                     if (skipIfUnchanged && signature == _lastDriveTileSignature)
                     {
-                        // 盘符/设备没有变化：界面保持原样，不重排磁贴（避免闪一下、丢选中）
+                        // 盘符/设备与容量都没变化：界面保持原样，不重排磁贴（避免闪一下、丢选中）
                         return;
                     }
 
+                    bool structureUnchanged = _lastDriveTileSignature.Length > 0 &&
+                                              SameDriveSet(_lastDrivesSnapshot, drives);
                     _lastDriveTileSignature = signature;
+                    _lastDrivesSnapshot = drives;
+
+                    // 只是容量变了：把新容量写进现有磁贴（属性通知原地刷新），
+                    // 不重置 ItemsSource，选中项和滚动位置都保住。
+                    if (structureUnchanged && ThisPcPanel.TryUpdateDrivesInPlace(drives))
+                    {
+                        ApplyThisPcStatus();
+                        App.Diag("此电脑磁贴: 容量原地更新 " + drives.Count + " 个驱动器/设备");
+                        return;
+                    }
+
                     ThisPcPanel.Load(folders, drives);
                     ApplyThisPcStatus();
                     App.Diag("此电脑磁贴: " + drives.Count + " 个驱动器/设备（后台读取完成）");
@@ -1993,8 +2083,16 @@ namespace NanoExplorer
             };
 
             // 磁贴图标要走 Shell，给个 STA 更稳（图标在后台线程已经 Freeze 过）
-            thread.SetApartmentState(ApartmentState.STA);
-            thread.Start();
+            try
+            {
+                thread.SetApartmentState(ApartmentState.STA);
+                thread.Start();
+            }
+            catch (Exception)
+            {
+                System.Threading.Interlocked.Decrement(ref _driveTilesReads);
+                throw;
+            }
         }
 
         private void ApplyThisPcStatus()
@@ -4843,6 +4941,13 @@ namespace NanoExplorer
             // 用户可能刚从系统「文件夹选项」回来：没变就什么都不做
             SyncFolderOptionsFromSystem(false);
 
+            // 在别的程序里拷完/删完文件切回来：立刻补读一次容量并恢复轮询
+            if (_activeTab != null && _activeTab.IsThisPcView)
+            {
+                if (!DriveTilesReading) RefreshThisPcPanel(true);
+                UpdateDriveCapacityPolling(true);
+            }
+
             // 外壳那边"当前活动浏览器是谁"靠这个状态判断：激活/失活都要报一次，
             // 否则外部工具取到的可能是别的窗口的目录。
             ShellWindowsBridge.NotifyActivated(true);
@@ -4852,6 +4957,9 @@ namespace NanoExplorer
         private void OnWindowDeactivated(object sender, EventArgs e)
         {
             ShellWindowsBridge.NotifyActivated(false);
+
+            // 窗口不在前台时不需要轮询磁盘容量；切回来时 Activated 会立刻补一次
+            UpdateDriveCapacityPolling(false);
         }
 
         /// <summary>
@@ -4952,6 +5060,8 @@ namespace NanoExplorer
 
             if (_selectionTimer != null) _selectionTimer.Stop();
 
+            if (_driveCapacityTimer != null) _driveCapacityTimer.Stop();
+
             if (_takeoverWatchdog != null)
             {
                 _takeoverWatchdog.Stop();
@@ -5010,6 +5120,7 @@ namespace NanoExplorer
 
             // 收进托盘就把所有标签都关掉，别让每个标签的原生视图 / COM 引用在后台一直挂着。
             // 再次从托盘打开时由 EnsureAtLeastOneTab 补回一个标签，回到原目录。
+            UpdateDriveCapacityPolling(false);
             CloseAllTabs();
 
             Hide();

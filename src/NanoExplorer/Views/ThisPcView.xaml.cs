@@ -50,6 +50,33 @@ namespace NanoExplorer.Views
                 : System.Windows.Visibility.Collapsed;
         }
 
+        /// <summary>
+        /// 驱动器/设备集合没变（同样的路径、名称、顺序）时，只把新容量写进现有磁贴，
+        /// 不换 ItemsSource —— 选中项和滚动位置都不会丢，也不会闪一下。
+        /// 集合变了（插拔设备、卷标改名）返回 false，由调用方整页重摆。
+        /// </summary>
+        public bool TryUpdateDrivesInPlace(IList<DriveTile> drives)
+        {
+            if (drives == null) return false;
+
+            var current = DriveList.ItemsSource as IList<DriveTile>;
+            if (current == null || current.Count != drives.Count) return false;
+
+            for (int i = 0; i < current.Count; i++)
+            {
+                DriveTile oldTile = current[i];
+                DriveTile newTile = drives[i];
+                if (oldTile == null || newTile == null) return false;
+                if (!string.Equals(oldTile.Path, newTile.Path, StringComparison.OrdinalIgnoreCase)) return false;
+                if (!string.Equals(oldTile.Name, newTile.Name, StringComparison.Ordinal)) return false;
+            }
+
+            for (int i = 0; i < current.Count; i++)
+                current[i].UpdateCapacityFrom(drives[i]);
+
+            return true;
+        }
+
         public int ItemCount
         {
             get { return CountOf(FolderList) + CountOf(DriveList); }

@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.IO;
 using System.Windows.Media;
 
@@ -18,28 +19,86 @@ namespace NanoExplorer.Models
     /// “此电脑”视图里“设备和驱动器”分组的一块磁贴：
     /// 名称 + 盘符图标 + 容量占用条 + “xx GB 可用，共 xx GB”（与资源管理器一致）。
     /// </summary>
-    public sealed class DriveTile
+    public sealed class DriveTile : INotifyPropertyChanged
     {
+        public event PropertyChangedEventHandler PropertyChanged;
+
         public string Name { get; set; }
 
         public string Path { get; set; }
 
         public ImageSource Icon { get; set; }
 
-        public long FreeBytes { get; set; }
+        private long _freeBytes;
+        public long FreeBytes
+        {
+            get { return _freeBytes; }
+            set { if (_freeBytes != value) { _freeBytes = value; Raise("FreeBytes"); } }
+        }
 
-        public long TotalBytes { get; set; }
+        private long _totalBytes;
+        public long TotalBytes
+        {
+            get { return _totalBytes; }
+            set { if (_totalBytes != value) { _totalBytes = value; Raise("TotalBytes"); } }
+        }
+
+        private double _usagePercent;
 
         /// <summary>已用百分比（0~100），用于占用条。</summary>
-        public double UsagePercent { get; set; }
+        public double UsagePercent
+        {
+            get { return _usagePercent; }
+            set { if (Math.Abs(_usagePercent - value) > 0.0001) { _usagePercent = value; Raise("UsagePercent"); } }
+        }
+
+        private bool _isCritical;
 
         /// <summary>占用是否超过 90%（占用条转红提醒清理）。</summary>
-        public bool IsCritical { get; set; }
+        public bool IsCritical
+        {
+            get { return _isCritical; }
+            set { if (_isCritical != value) { _isCritical = value; Raise("IsCritical"); } }
+        }
+
+        private string _usageText;
 
         /// <summary>“31.6 GB 可用，共 149 GB”。</summary>
-        public string UsageText { get; set; }
+        public string UsageText
+        {
+            get { return _usageText; }
+            set { if (!string.Equals(_usageText, value, StringComparison.Ordinal)) { _usageText = value; Raise("UsageText"); } }
+        }
 
-        public bool HasUsage { get; set; }
+        private bool _hasUsage;
+
+        public bool HasUsage
+        {
+            get { return _hasUsage; }
+            set { if (_hasUsage != value) { _hasUsage = value; Raise("HasUsage"); } }
+        }
+
+        private void Raise(string propertyName)
+        {
+            PropertyChangedEventHandler handler = PropertyChanged;
+            if (handler != null) handler(this, new PropertyChangedEventArgs(propertyName));
+        }
+
+        /// <summary>
+        /// 盘符集合没变、只是容量变了时，把新读到的容量写进这块磁贴（触发属性通知，
+        /// 界面原地刷新，选中项和滚动位置都不动）。
+        /// </summary>
+        public void UpdateCapacityFrom(DriveTile other)
+        {
+            if (other == null) return;
+
+            HasUsage = other.HasUsage;
+            TotalBytes = other.TotalBytes;
+            FreeBytes = other.FreeBytes;
+            UsagePercent = other.UsagePercent;
+            IsCritical = other.IsCritical;
+            UsageText = other.UsageText;
+        }
 
         public static DriveTile FromDrive(DriveInfo drive)
         {

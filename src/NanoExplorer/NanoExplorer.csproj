@@ -16,8 +16,8 @@
     <AssemblyTitle>NanoExplorer 多标签文件管理器</AssemblyTitle>
     <Company>NanoExplorer</Company>
     <Copyright>Copyright (C) 2026 NanoExplorer</Copyright>
-    <Version>0.9.42</Version>
-    <FileVersion>0.9.42.0</FileVersion>
+    <Version>0.9.43</Version>
+    <FileVersion>0.9.43.0</FileVersion>
     <NeutralLanguage>zh-CN</NeutralLanguage>
     <DebugType>none</DebugType>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
